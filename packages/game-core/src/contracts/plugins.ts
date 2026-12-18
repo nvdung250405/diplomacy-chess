@@ -24,6 +24,11 @@ export interface CoreGameState {
   readonly relicBags: Partial<Record<WarlordId, readonly RelicType[]>>;
   readonly eliminatedWarlords: readonly WarlordId[];
   readonly stalemateCounter: number;
+  /**
+   * Optional pre-rolled hidden city relics (used when revealCityRelics = true
+   * or deterministic seeding requires fixed city relic assignments).
+   */
+  readonly presetCityRelics?: Readonly<Record<string, RelicType>>;
 }
 
 export interface RelicPathValidationInput {
@@ -50,6 +55,19 @@ export interface RelicPostResolveInput {
   readonly orders: readonly Order[];
   readonly outcomes: readonly OrderResolutionOutcome[];
   readonly rng: () => number;
+  /**
+   * Optional map of provinceId -> warlordId for units that genuinely moved into
+   * the province from another origin and stayed alive after resolution.
+   * Per GDD v7.6 section 6.2, units already standing on a city/drop do not
+   * automatically claim relics when bag space opens up.
+   */
+  readonly newlyEnteredProvinces?: ReadonlyMap<string, WarlordId>;
+  /**
+   * Optional set of origin province IDs whose submitted order failed validation
+   * or relic quota (INVALID_FALLBACK). Used so postResolve skips relic consumption
+   * even when the unit's outcome status is overridden to DESTROYED.
+   */
+  readonly invalidOrderOrigins?: ReadonlySet<string>;
 }
 
 export interface RelicPostResolveResult {
