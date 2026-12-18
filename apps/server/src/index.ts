@@ -1,11 +1,11 @@
 import { buildApp } from "./app.js";
+import { loadServerConfig } from "./shared/index.js";
 
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? "0.0.0.0";
+const config = loadServerConfig();
 
 async function start(): Promise<void> {
-  const app = buildApp();
-  await app.listen({ port, host });
+  const app = buildApp({ config });
+  await app.listen({ port: config.port, host: config.host });
 }
 
 start().catch((error: unknown) => {
