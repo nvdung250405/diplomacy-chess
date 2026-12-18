@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "packages/**/*.ts, apps/**/*.{ts,tsx}, **/*.test.ts, **/*.test.tsx, **/*.spec.ts"
+description: "Chuẩn TypeScript strict, validate Zod theo OpenAPI/Socket.IO, render SVG thuần (tách #layer-selection) và tiêu chuẩn kiểm thử 3 tầng."
+---
+
 # 03 — Tech Stack, Rendering & Testing Standards
 
 ## 1. Chuẩn TypeScript & Validation

@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: Áp dụng khi thiết kế, triển khai hoặc review logic game, Fog of Information, chống BOPLA, MatchStatus/PhaseType, Bảo vật, AFK và Crash Recovery.
+---
+
 # 02 — Domain Invariants & Security Rules
 
 ## 1. Server-Authoritative & Fog of Information (Bất biến tuyệt đối)

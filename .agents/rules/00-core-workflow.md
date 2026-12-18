@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Quy trình làm việc chuẩn, khóa quyền ghi hợp đồng docs/, giới hạn tự sửa, 4 cổng kiểm định và quy ước Conventional Commits.
+---
+
 # 00 — Core Workflow & Contract Governance
 
 ## 1. Nguồn sự thật (Single Source of Truth)

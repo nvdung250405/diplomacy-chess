@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "packages/**/*.ts, apps/**/*.{ts,tsx}"
+description: Ranh giới 15 module (game-core pure TS, RelicPluginHooks inversion, match-runtime Ports & Adapters, web isolation).
+---
+
 # 01 — Architecture Boundaries (15 Modules)
 
 Tuân thủ tuyệt đối sơ đồ phụ thuộc trong `docs/architecture.md` (Mục 1.2 & 1.3), không tạo circular dependency.
