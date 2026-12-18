@@ -12,8 +12,10 @@
   },
   "dependencies": {
     "@diplomacy-chess/game-core": "workspace:*",
+    "@fastify/cors": "^11.4.3",
     "drizzle-orm": "^0.41.0",
     "fastify": "^5.3.2",
+    "jose": "^6.3.1",
     "pg": "^8.14.1",
     "socket.io": "^4.8.1",
     "zod": "^3.24.4"
@@ -21,6 +23,8 @@
   "devDependencies": {
     "@types/node": "^22.15.2",
     "@types/pg": "^8.11.13",
+    "drizzle-kit": "^0.31.11",
+    "socket.io-client": "^4.8.4",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"
