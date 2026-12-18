@@ -1,0 +1,168 @@
+import type {
+  ActionType,
+  FinishReason,
+  OrderInput,
+  PhaseType,
+  RelicMode,
+  RelicType,
+} from "@diplomacy-chess/game-core";
+
+export const ALL_RELICS: readonly RelicType[] = [
+  "IRON_HORSE",
+  "MAGIC_CROSSBOW",
+  "CO_LOA_SEAL",
+];
+
+export function getRelicLabel(relic: RelicType): string {
+  switch (relic) {
+    case "IRON_HORSE":
+      return "Ngựa Sắt";
+    case "MAGIC_CROSSBOW":
+      return "Nỏ Thần";
+    case "CO_LOA_SEAL":
+      return "Ấn Cổ Loa";
+  }
+}
+
+export function getActionLabel(action: ActionType): string {
+  return action === "ATTACK" ? "Tiến công" : "Phòng thủ";
+}
+
+export function getPhaseLabel(phase: PhaseType, status: "ACTIVE" | "FINISHED" | "ABORTED"): string {
+  if (status === "FINISHED") return "Đã kết thúc";
+  if (status === "ABORTED") return "Đã hủy";
+  switch (phase) {
+    case "PHASE_1_ACTION":
+      return "Pha 1: Hành động";
+    case "PHASE_2_RESOLVE":
+      return "Pha 2: Phân xử";
+    case "PHASE_2_BUILD_DISBAND":
+      return "Pha 2: Sinh & Giải tán";
+  }
+}
+
+export function getFinishReasonLabel(reason: FinishReason): string {
+  switch (reason) {
+    case "WIN_THRESHOLD":
+      return "Đạt mốc Thành thị chiến thắng";
+    case "LAST_SURVIVOR":
+      return "Sứ quân cuối cùng trụ vững";
+    case "ROUND_LIMIT":
+      return "Hết giới hạn số vòng";
+    case "VOTE_DRAW":
+      return "Biểu quyết Hòa (Vote Draw)";
+    case "STALEMATE_AUTO_DRAW":
+      return "Tự động Hòa chống bế tắc (12 vòng)";
+  }
+}
+
+export function formatCountdown(
+  phaseEndsAtIso: string | null,
+  clockOffsetMs: number,
+  localNowMs: number,
+): string {
+  if (!phaseEndsAtIso) return "Tự do";
+  const endMs = Date.parse(phaseEndsAtIso);
+  if (!Number.isFinite(endMs)) return "Tự do";
+  const remainingSec = Math.max(0, Math.ceil((endMs - (localNowMs + clockOffsetMs)) / 1000));
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export interface RelicOptionAvailability {
+  readonly relic: RelicType;
+  readonly ownedCount: number;
+  readonly remainingCount: number;
+  readonly disabled: boolean;
+  readonly reason: string | null;
+}
+
+/**
+ * Pure helper enforcing GDD v7.6 section 6.1 2x3 action-relic matrix
+ * and remaining bag quota across current draft orders.
+ */
+export function getRelicAvailability(
+  relicBag: readonly RelicType[],
+  draftOrders: readonly OrderInput[],
+  selectedAction: ActionType,
+  relicMode: RelicMode,
+  editingUnitProvinceId: string | null = null,
+): RelicOptionAvailability[] {
+  const ownedMap = new Map<RelicType, number>();
+  for (const r of relicBag) {
+    ownedMap.set(r, (ownedMap.get(r) ?? 0) + 1);
+  }
+
+  const usedMap = new Map<RelicType, number>();
+  for (const order of draftOrders) {
+    if (order.relic === null) continue;
+    // Allow re-using the relic currently assigned to the unit being edited
+    if (editingUnitProvinceId && order.unitProvinceId === editingUnitProvinceId) continue;
+    usedMap.set(order.relic, (usedMap.get(order.relic) ?? 0) + 1);
+  }
+
+  return ALL_RELICS.map((relic) => {
+    const ownedCount = ownedMap.get(relic) ?? 0;
+    const usedCount = usedMap.get(relic) ?? 0;
+    const remainingCount = Math.max(0, ownedCount - usedCount);
+
+    if (relicMode === "OFF") {
+      return {
+        relic,
+        ownedCount,
+        remainingCount: 0,
+        disabled: true,
+        reason: "Chế độ Cổ điển tắt Bảo vật",
+      };
+    }
+
+    if (selectedAction === "ATTACK" && relic === "CO_LOA_SEAL") {
+      return {
+        relic,
+        ownedCount,
+        remainingCount,
+        disabled: true,
+        reason: "Ấn Cổ Loa chỉ dùng cho Phòng thủ",
+      };
+    }
+
+    if (selectedAction === "DEFEND" && relic === "MAGIC_CROSSBOW") {
+      return {
+        relic,
+        ownedCount,
+        remainingCount,
+        disabled: true,
+        reason: "Nỏ Thần chỉ dùng cho Tiến công",
+      };
+    }
+
+    if (ownedCount === 0) {
+      return {
+        relic,
+        ownedCount: 0,
+        remainingCount: 0,
+        disabled: true,
+        reason: "Chưa sở hữu",
+      };
+    }
+
+    if (remainingCount === 0) {
+      return {
+        relic,
+        ownedCount,
+        remainingCount: 0,
+        disabled: true,
+        reason: "Đã gắn hết lên quân khác",
+      };
+    }
+
+    return {
+      relic,
+      ownedCount,
+      remainingCount,
+      disabled: false,
+      reason: null,
+    };
+  });
+}
