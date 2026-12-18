@@ -1,0 +1,56 @@
+import type { OrderInput } from "@diplomacy-chess/game-core";
+import { describe, expect, it } from "vitest";
+import { formatCountdown, getRelicAvailability } from "./helpers.js";
+
+describe("tactical-controls helpers", () => {
+  it("disables CO_LOA_SEAL on ATTACK and MAGIC_CROSSBOW on DEFEND (2x3 matrix)", () => {
+    const bag = ["IRON_HORSE", "MAGIC_CROSSBOW", "CO_LOA_SEAL"] as const;
+
+    const onAttack = getRelicAvailability(bag, [], "ATTACK", "FULL");
+    expect(onAttack.find((o) => o.relic === "IRON_HORSE")?.disabled).toBe(false);
+    expect(onAttack.find((o) => o.relic === "MAGIC_CROSSBOW")?.disabled).toBe(false);
+    expect(onAttack.find((o) => o.relic === "CO_LOA_SEAL")?.disabled).toBe(true);
+
+    const onDefend = getRelicAvailability(bag, [], "DEFEND", "FULL");
+    expect(onDefend.find((o) => o.relic === "IRON_HORSE")?.disabled).toBe(false);
+    expect(onDefend.find((o) => o.relic === "CO_LOA_SEAL")?.disabled).toBe(false);
+    expect(onDefend.find((o) => o.relic === "MAGIC_CROSSBOW")?.disabled).toBe(true);
+  });
+
+  it("enforces remaining relic quota across draftOrders and disables all when relicMode=OFF", () => {
+    const drafts: OrderInput[] = [
+      {
+        unitProvinceId: "p1",
+        actionType: "ATTACK",
+        targetProvinceId: "p3",
+        relic: "IRON_HORSE",
+        orderIndex: 0,
+      },
+    ];
+
+    // Editing another unit: IRON_HORSE quota exhausted
+    const forOther = getRelicAvailability(["IRON_HORSE"], drafts, "ATTACK", "FULL", "p2");
+    expect(forOther.find((o) => o.relic === "IRON_HORSE")?.disabled).toBe(true);
+    expect(forOther.find((o) => o.relic === "IRON_HORSE")?.remainingCount).toBe(0);
+
+    // Editing p1 itself: keeps its own IRON_HORSE available
+    const forSame = getRelicAvailability(["IRON_HORSE"], drafts, "ATTACK", "FULL", "p1");
+    expect(forSame.find((o) => o.relic === "IRON_HORSE")?.disabled).toBe(false);
+
+    // CLASSIC mode (relicMode=OFF): everything disabled
+    const classic = getRelicAvailability(["IRON_HORSE", "CO_LOA_SEAL"], [], "DEFEND", "OFF");
+    expect(classic.every((o) => o.disabled)).toBe(true);
+  });
+
+  it("formats countdown timer accurately with clockOffsetMs and returns Tự do for null", () => {
+    expect(formatCountdown(null, 0, Date.now())).toBe("Tự do");
+
+    const now = Date.parse("2026-12-18T12:00:00.000Z");
+    const ends = "2026-12-18T12:01:35.000Z";
+    expect(formatCountdown(ends, 0, now)).toBe("01:35");
+    // Server is 5 seconds ahead of client -> 5 fewer seconds left
+    expect(formatCountdown(ends, 5000, now)).toBe("01:30");
+    // Past deadline clamps to 00:00
+    expect(formatCountdown(ends, 120_000, now)).toBe("00:00");
+  });
+});
