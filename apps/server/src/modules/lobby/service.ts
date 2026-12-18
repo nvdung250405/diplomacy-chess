@@ -18,6 +18,7 @@ import {
 import { ZodError } from "zod";
 import { AppError, zodErrorToAppError } from "../../shared/errors.js";
 import type { AuthenticatedUser } from "../auth/types.js";
+import type { StartedMatchContext } from "../match-runtime/types.js";
 import { decodeRoomCursor, encodeRoomCursor } from "./cursor.js";
 import { MapPreviewCache } from "./map-cache.js";
 import type {
@@ -180,6 +181,7 @@ export class LobbyService {
   private readonly repo: LobbyRepository;
   private readonly mapCache: MapPreviewCache;
   private broadcaster: LobbyEventBroadcaster;
+  private onMatchStarted: ((context: StartedMatchContext) => Promise<void> | void) | undefined;
   private readonly now: () => number;
 
   constructor(
@@ -187,13 +189,21 @@ export class LobbyService {
     options?: {
       readonly mapCache?: MapPreviewCache;
       readonly broadcaster?: LobbyEventBroadcaster;
+      readonly onMatchStarted?: (context: StartedMatchContext) => Promise<void> | void;
       readonly now?: () => number;
     },
   ) {
     this.repo = repo;
     this.mapCache = options?.mapCache ?? new MapPreviewCache();
     this.broadcaster = options?.broadcaster ?? new NoOpLobbyBroadcaster();
+    this.onMatchStarted = options?.onMatchStarted;
     this.now = options?.now ?? (() => Date.now());
+  }
+
+  public setOnMatchStarted(
+    callback: (context: StartedMatchContext) => Promise<void> | void,
+  ): void {
+    this.onMatchStarted = callback;
   }
 
   public setBroadcaster(broadcaster: LobbyEventBroadcaster): void {
@@ -422,19 +432,44 @@ export class LobbyService {
       };
     });
 
+    const phaseEndsAt = computePhase1EndsAt(current.room.config.phase1Duration, this.now());
+    const rngSeed = randomInt(1, 2_147_483_647);
+
     const created = await this.repo.startMatchFromRoom({
       roomId: current.room.id,
       status: "ACTIVE",
       currentRound: 1,
       currentPhase: "PHASE_1_ACTION",
-      phaseEndsAt: computePhase1EndsAt(current.room.config.phase1Duration, this.now()),
+      phaseEndsAt,
       mapSize: current.room.config.mapSize,
       mapSeed: current.room.mapSeed,
-      rngSeed: randomInt(1, 2_147_483_647),
+      rngSeed,
       config: current.room.config,
       mapSnapshot,
       players,
     });
+
+    if (this.onMatchStarted) {
+      await this.onMatchStarted({
+        matchId: created.matchId,
+        roomCode: created.roomCode,
+        mapSize: current.room.config.mapSize,
+        mapSeed: current.room.mapSeed,
+        rngSeed,
+        config: current.room.config,
+        mapSnapshot,
+        phaseEndsAt,
+        players: players.map((p) => {
+          const member = current.members.find((m) => m.userId === p.userId);
+          return {
+            userId: p.userId,
+            username: member?.username ?? "Unknown",
+            warlordId: p.warlordId,
+            isHost: p.isHost,
+          };
+        }),
+      });
+    }
 
     this.broadcaster.emitRoomStarted(created.roomCode, {
       roomCode: created.roomCode,

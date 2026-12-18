@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { RoomStatus } from "@diplomacy-chess/game-core";
 import type { AuthRepository } from "../auth/types.js";
+import type { InMemoryMatchStore } from "../persistence-replay/in-memory-match-repository.js";
 import type {
   CreateRoomRepoInput,
   CreatedMatchSummary,
@@ -27,11 +28,17 @@ export class InMemoryLobbyRepository implements LobbyRepository {
   private readonly roomIdByCode = new Map<string, string>();
   private readonly membersByRoomId = new Map<string, RoomMemberRecord[]>();
   private readonly matchesById = new Map<string, StoredInMemoryMatch>();
+  private readonly matchStore: InMemoryMatchStore | undefined;
   private readonly now: () => number;
 
-  constructor(authRepo: AuthRepository, now: () => number = () => Date.now()) {
+  constructor(
+    authRepo: AuthRepository,
+    now: () => number = () => Date.now(),
+    matchStore?: InMemoryMatchStore,
+  ) {
     this.authRepo = authRepo;
     this.now = now;
+    this.matchStore = matchStore;
   }
 
   private async resolveUserSummary(userId: string): Promise<{ username: string; isGuest: boolean }> {
@@ -197,6 +204,41 @@ export class InMemoryLobbyRepository implements LobbyRepository {
       input,
       createdAt: new Date(this.now()),
     });
+
+    if (this.matchStore) {
+      const persistedPlayers = [];
+      for (const p of input.players) {
+        const userSummary = await this.resolveUserSummary(p.userId);
+        persistedPlayers.push({
+          userId: p.userId,
+          username: userSummary.username,
+          warlordId: p.warlordId,
+          status: "ALIVE" as const,
+          relicBag: [],
+          consecutiveAfkRounds: 0,
+          isHost: p.isHost,
+        });
+      }
+      this.matchStore.matches.set(matchId, {
+        id: matchId,
+        roomId: room.id,
+        roomCode: room.roomCode,
+        status: input.status,
+        currentRound: input.currentRound,
+        currentPhase: input.currentPhase,
+        phaseEndsAt: input.phaseEndsAt ? new Date(input.phaseEndsAt.getTime()) : null,
+        mapSize: input.mapSize,
+        mapSeed: input.mapSeed,
+        rngSeed: input.rngSeed,
+        config: input.config,
+        mapSnapshot: input.mapSnapshot,
+        stalemateCounter: 0,
+        winnerWarlordIds: [],
+        finishReason: null,
+        finishedAt: null,
+        players: persistedPlayers,
+      });
+    }
 
     const updated: RoomRecord = {
       ...room,
