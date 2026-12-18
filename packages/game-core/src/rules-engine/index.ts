@@ -11,3 +11,20 @@ export function createRulesContext(hooks: RelicPluginHooks): {
     relicPluginName: hooks.name,
   };
 }
+
+export { validatePath, getValidTargets } from "./validate-path.js";
+export { computeDefenseStrength, isCapitalIntrinsicActive } from "./compute-strength.js";
+export {
+  resolveOrders,
+  type ResolveOrdersInput,
+  type ResolveOrdersOutput,
+} from "./adjudicator.js";
+export {
+  getPendingBuildDelta,
+  getValidSpawnProvinces,
+  validateBuildDisband,
+  computeAutoBuildProvinces,
+  computeAutoDisbandProvinces,
+  applyBuildDisband,
+  type BuildDisbandValidationResult,
+} from "./build-disband.js";
