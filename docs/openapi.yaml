@@ -1,0 +1,2114 @@
+openapi: 3.1.0
+info:
+  title: Cờ Ngoại Giao - Loạn 12 Sứ Quân API
+  version: 1.0.0
+  summary: REST API Contract cho Backend Fastify + Game Core v2.5.0
+  description: |
+    Đặc tả OpenAPI 3.1.0 đồng bộ với GDD v7.6 (`docs/gdd.md`), Kiến trúc Hệ thống (`docs/architecture.md`),
+    và định dạng JSON bản đồ Generator v2.5.0 (`docs/wf.html`).
+    Các thao tác real-time trong trận (đặt/khóa lệnh, timer 2 pha, chat) đi qua Socket.IO;
+    REST API phục vụ Auth, Maps, Rooms/Lobby, Sync/Replay và Moderation.
+servers:
+  - url: https://api.daiviet-diplomacy.example.com
+    description: Production (Railway / Render)
+  - url: http://localhost:3000
+    description: Local Development
+
+tags:
+  - name: Auth
+    description: Đăng ký, đăng nhập JWT, phiên chơi nhanh Guest và nâng cấp tài khoản
+  - name: Maps
+    description: Thông số 3 cỡ bản đồ (5/7/12), 4 Preset GDD v7.6 và sinh/preview bản đồ v2.5.0
+  - name: Rooms
+    description: Tạo/vào/rời phòng, cấu hình MatchConfig và bắt đầu trận đấu
+  - name: Matches
+    description: Đồng bộ trạng thái Player-Scoped (chống lộ thông tin) và lịch sử trận đấu
+  - name: Replay
+    description: Kết quả phân xử từng vòng và dữ liệu Replay đầy đủ sau khi trận kết thúc
+  - name: Moderation
+    description: Báo cáo hành vi/tin nhắn vi phạm trong trận đấu
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerUser
+      summary: Đăng ký tài khoản chính thức
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Đăng ký thành công và cấp cặp JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginUser
+      summary: Đăng nhập bằng Email và Mật khẩu
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/auth/guest:
+    post:
+      tags: [Auth]
+      operationId: createGuestSession
+      summary: Tạo phiên chơi nhanh (Guest)
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestAuthRequest'
+      responses:
+        '201':
+          description: Phiên Guest được tạo kèm JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/auth/upgrade-guest:
+    post:
+      tags: [Auth]
+      operationId: upgradeGuestAccount
+      summary: Nâng cấp phiên Guest thành tài khoản chính thức
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeGuestRequest'
+      responses:
+        '200':
+          description: Nâng cấp tài khoản thành công, giữ nguyên lịch sử trận
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshAuthToken
+      summary: Làm mới Access Token bằng Refresh Token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Cấp cặp token mới
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutUser
+      summary: Thu hồi Refresh Token hiện tại
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Đăng xuất thành công
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/users/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: Lấy thông tin người dùng hiện tại
+      responses:
+        '200':
+          description: Hồ sơ người dùng đang đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/maps/presets:
+    get:
+      tags: [Maps]
+      operationId: listMapPresets
+      summary: Lấy danh sách 3 cỡ bản đồ (5/7/12) và 4 Preset GDD v7.6
+      security: []
+      responses:
+        '200':
+          description: Danh sách cấu hình bản đồ và bộ mẫu chuẩn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapPresetsResponse'
+
+  /api/v1/maps/preview:
+    get:
+      tags: [Maps]
+      operationId: previewGeneratedMap
+      summary: Sinh và xem trước bản đồ theo mapSize và seed (chuẩn JSON Engine v2.5.0)
+      security: []
+      parameters:
+        - name: mapSize
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/MapSize'
+        - name: seed
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Bản đồ v2.5.0 đã qua kiểm định 3 tầng
+          headers:
+            Cache-Control:
+              description: Cache bất biến theo cặp (mapSize, seed)
+              schema:
+                type: string
+                example: public, max-age=31536000, immutable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapSnapshotV25'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/rooms:
+    get:
+      tags: [Rooms]
+      operationId: listRooms
+      summary: Lấy danh sách phòng công khai theo cursor pagination
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RoomStatus'
+        - name: mapSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MapSize'
+        - name: pageToken
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: maxPageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Danh sách phòng công khai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Rooms]
+      operationId: createRoom
+      summary: Tạo phòng chơi mới kèm MatchConfig (tùy chọn preset hoặc seed)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+      responses:
+        '201':
+          description: Phòng được tạo thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/rooms/{roomCode}:
+    get:
+      tags: [Rooms]
+      operationId: getRoomByCode
+      summary: Lấy chi tiết phòng theo mã phòng
+      parameters:
+        - $ref: '#/components/parameters/RoomCodePath'
+      responses:
+        '200':
+          description: Thông tin chi tiết phòng chờ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/rooms/{roomCode}/config:
+    patch:
+      tags: [Rooms]
+      operationId: updateRoomConfig
+      summary: Chủ phòng cập nhật MatchConfig hoặc seed bản đồ
+      parameters:
+        - $ref: '#/components/parameters/RoomCodePath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomConfigRequest'
+      responses:
+        '200':
+          description: Cấu hình phòng sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/rooms/{roomCode}/join:
+    post:
+      tags: [Rooms]
+      operationId: joinRoom
+      summary: Tham gia vào phòng chờ theo mã phòng
+      parameters:
+        - $ref: '#/components/parameters/RoomCodePath'
+      responses:
+        '200':
+          description: Đã vào phòng thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/rooms/{roomCode}/leave:
+    post:
+      tags: [Rooms]
+      operationId: leaveRoom
+      summary: Rời khỏi phòng chờ hiện tại
+      parameters:
+        - $ref: '#/components/parameters/RoomCodePath'
+      responses:
+        '200':
+          description: Rời phòng thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveRoomResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/rooms/{roomCode}/start:
+    post:
+      tags: [Rooms]
+      operationId: startRoomMatch
+      summary: Chủ phòng bắt đầu trận đấu (tối thiểu 2 người)
+      parameters:
+        - $ref: '#/components/parameters/RoomCodePath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Trận đấu đã được khởi tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartMatchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/matches/{matchId}:
+    get:
+      tags: [Matches]
+      operationId: getMatchState
+      summary: Lấy Player-Scoped View hiện tại của trận đấu (F5 / Reconnect)
+      description: >
+        Trả về trạng thái động theo góc nhìn từng người chơi (không chứa hình học bản đồ tĩnh).
+        Client tải bản đồ tĩnh 1 lần qua `GET /api/v1/matches/{matchId}/map` và cache lại trong suốt trận.
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+      responses:
+        '200':
+          description: Trạng thái trận đấu đã lọc theo quyền người gọi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerScopedMatchState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/matches/{matchId}/map:
+    get:
+      tags: [Matches]
+      operationId: getMatchMap
+      summary: Lấy bản đồ tĩnh MapSnapshotV25 của trận đấu (cache bất biến suốt trận)
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+      responses:
+        '200':
+          description: Bản đồ tĩnh v2.5.0 của trận đấu
+          headers:
+            Cache-Control:
+              description: Bản đồ tĩnh bất biến trong suốt trận đấu
+              schema:
+                type: string
+                example: private, max-age=31536000, immutable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapSnapshotV25'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/matches/{matchId}/rounds:
+    get:
+      tags: [Replay]
+      operationId: listMatchRounds
+      summary: Lấy danh sách tóm tắt các vòng đấu đã phân xử xong
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+      responses:
+        '200':
+          description: Danh sách tóm tắt các vòng đã qua
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoundSummaryListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/matches/{matchId}/rounds/{roundNumber}:
+    get:
+      tags: [Replay]
+      operationId: getMatchRoundDetail
+      summary: Lấy chi tiết phân xử của một vòng đã qua để vẽ Replay Layer
+      description: Chỉ trả về các vòng đã hoàn tất `PHASE_2_RESOLVE`. Trả 403/409 nếu vòng chưa phân xử.
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+        - name: roundNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Kết quả phân xử chi tiết và danh sách lệnh đã lật của vòng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoundResolution'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/matches/{matchId}/replay:
+    get:
+      tags: [Replay]
+      operationId: getMatchReplay
+      summary: Lấy toàn bộ dữ liệu Replay kèm seed, lịch sử lệnh và danh tính thật
+      description: Chỉ mở khi trận đấu đã ở trạng thái `FINISHED`.
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+      responses:
+        '200':
+          description: Gói dữ liệu Replay đầy đủ của trận đã kết thúc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullMatchReplay'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users/me/matches:
+    get:
+      tags: [Matches]
+      operationId: listMyMatches
+      summary: Lấy lịch sử các trận đấu của người dùng hiện tại
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Danh sách trận đấu đã tham gia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserMatchHistoryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/matches/{matchId}/reports:
+    post:
+      tags: [Moderation]
+      operationId: createModerationReport
+      summary: Gửi báo cáo tin nhắn hoặc người chơi vi phạm trong trận đấu
+      parameters:
+        - $ref: '#/components/parameters/MatchIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReportRequest'
+      responses:
+        '201':
+          description: Đã tiếp nhận báo cáo vi phạm
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationReportResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RoomCodePath:
+      name: roomCode
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 4
+        maxLength: 12
+    MatchIdPath:
+      name: matchId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: UUID chống xử lý trùng lặp khi client retry các thao tác tạo tài nguyên
+      schema:
+        type: string
+        format: uuid
+    PageQuery:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+
+  responses:
+    BadRequest:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Thiếu hoặc sai thông tin xác thực JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Không có quyền thực hiện thao tác hoặc bị chặn bởi Fog of Information
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Không tìm thấy tài nguyên yêu cầu
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Xung đột trạng thái hiện tại (trùng email, phòng đầy, trận chưa kết thúc...)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequests:
+      description: Vượt quá giới hạn tần suất gọi API (Rate Limit)
+      headers:
+        Retry-After:
+          description: Số giây cần chờ trước khi thử lại
+          schema:
+            type: integer
+        X-RateLimit-Limit:
+          description: Số request tối đa trong cửa sổ thời gian
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          description: Số request còn lại trong cửa sổ hiện tại
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          description: Unix timestamp (giây) khi cửa sổ rate limit reset
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+        - ERR_VALIDATION
+        - ERR_UNAUTHORIZED
+        - ERR_FORBIDDEN
+        - ERR_NOT_FOUND
+        - ERR_CONFLICT
+        - ERR_RATE_LIMITED
+        - ERR_NOT_HOST
+        - ERR_ROOM_FULL
+        - ERR_ROOM_NOT_OPEN
+        - ERR_MATCH_NOT_FINISHED
+        - ERR_ROUND_NOT_RESOLVED
+        - ERR_INVALID_CONFIG
+        - ERR_INTERNAL
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        requestId:
+          type: string
+
+    WarlordId:
+      type: string
+      enum:
+        - DINH_BO_LINH
+        - PHAM_BACH_HO
+        - DO_CANH_THAC
+        - KIEU_CONG_HAN
+        - NGO_XUONG_XI
+        - TRAN_LAM
+        - LY_KHUE
+        - NGUYEN_SIEU
+        - NGUYEN_THU_TIEP
+        - NGUYEN_KHOAN
+        - KIEU_THUAN
+        - LA_DUONG
+
+    MapSize:
+      type: integer
+      enum: [5, 7, 12]
+
+    RelicType:
+      type: string
+      enum:
+        - IRON_HORSE
+        - MAGIC_CROSSBOW
+        - CO_LOA_SEAL
+
+    ActionType:
+      type: string
+      enum:
+        - ATTACK
+        - DEFEND
+
+    MatchStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - FINISHED
+        - ABORTED
+
+    PhaseType:
+      type: string
+      enum:
+        - PHASE_1_ACTION
+        - PHASE_2_RESOLVE
+        - PHASE_2_BUILD_DISBAND
+
+    PresetId:
+      type: string
+      enum:
+        - STANDARD
+        - BLITZ
+        - GRAND_12
+        - CLASSIC
+
+    RoomStatus:
+      type: string
+      enum:
+        - OPEN
+        - IN_GAME
+        - CLOSED
+
+    PlayerStatus:
+      type: string
+      enum:
+        - ALIVE
+        - ELIMINATED
+        - SURRENDERED
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, username, password]
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    GuestAuthRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 24
+
+    UpgradeGuestRequest:
+      type: object
+      additionalProperties: false
+      required: [email, username, password]
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    RefreshTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken:
+          type: string
+
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [id, username, isGuest, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: ["string", "null"]
+          format: email
+        username:
+          type: string
+        isGuest:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    AuthResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, refreshToken, expiresInSeconds, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresInSeconds:
+          type: integer
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    MatchConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - mapSize
+        - emptySlotsMode
+        - anonymous
+        - antiAfkEnabled
+        - afkExcludeDenominatorRounds
+        - afkAutoSurrenderRounds
+        - spectatorChatWithAlive
+        - phase1Duration
+        - phase2Duration
+        - roundLimit
+        - winCondition
+        - customWinThreshold
+        - antiStalemateEnabled
+        - spawnMode
+        - relicMode
+        - dynamicRelicCadence
+        - maxActiveRelicDrops
+        - relicBagCapacity
+        - relicBagVisibility
+        - capitalIntrinsicDefense
+        - revealCityRelics
+        - privateChatMode
+        - publicChatEnabled
+      properties:
+        mapSize:
+          $ref: '#/components/schemas/MapSize'
+        emptySlotsMode:
+          type: string
+          enum: [NEUTRAL_CITIES, BOT_AI]
+          default: NEUTRAL_CITIES
+        anonymous:
+          type: boolean
+          default: true
+        antiAfkEnabled:
+          type: boolean
+          default: true
+        afkExcludeDenominatorRounds:
+          type: integer
+          minimum: 2
+          default: 2
+        afkAutoSurrenderRounds:
+          type: integer
+          minimum: 2
+          default: 4
+          description: "Số vòng AFK liên tiếp để tự đầu hàng (bắt buộc >= afkExcludeDenominatorRounds; tự động vô hiệu hóa khi phase1Duration = UNLIMITED)."
+        spectatorChatWithAlive:
+          type: boolean
+          default: false
+        phase1Duration:
+          type: string
+          enum: ["90S", "3M", "5M", "10M", "15M", "UNLIMITED"]
+          default: "3M"
+        phase2Duration:
+          type: string
+          enum: ["20S", "30S", "45S", "60S"]
+          default: "30S"
+        roundLimit:
+          type: ["integer", "null"]
+          enum: [20, 30, 40, null]
+          default: null
+        winCondition:
+          type: string
+          enum: [MAJORITY_50_PLUS_1, SIXTY_PERCENT, CUSTOM, ELIMINATION]
+          default: MAJORITY_50_PLUS_1
+        customWinThreshold:
+          type: ["integer", "null"]
+          minimum: 4
+          maximum: 52
+          default: null
+          description: "Mốc Thành thị thắng tùy chỉnh: hợp lệ 4..24 cho Map 5, 4..32 cho Map 7, 4..52 cho Map 12; bắt buộc khác null khi winCondition = CUSTOM."
+        antiStalemateEnabled:
+          type: boolean
+          default: true
+        spawnMode:
+          type: string
+          enum: [HOME_CITIES_ONLY, ALL_EMPTY_CITIES]
+          default: HOME_CITIES_ONLY
+        relicMode:
+          type: string
+          enum: [FULL, CITY_ONLY, OFF]
+          default: FULL
+        dynamicRelicCadence:
+          type: string
+          enum: [EVERY_2_ROUNDS, EVERY_ROUND, OFF]
+          default: EVERY_2_ROUNDS
+        maxActiveRelicDrops:
+          type: integer
+          enum: [1, 2, 3]
+          default: 3
+        relicBagCapacity:
+          type: integer
+          enum: [1, 2, 3]
+          default: 2
+        relicBagVisibility:
+          type: string
+          enum: [HIDDEN, PUBLIC]
+          default: HIDDEN
+        capitalIntrinsicDefense:
+          type: boolean
+          default: true
+        revealCityRelics:
+          type: boolean
+          default: false
+        privateChatMode:
+          type: string
+          enum: [GROUP_2_3, ONE_ON_ONE_ONLY, OFF]
+          default: GROUP_2_3
+        publicChatEnabled:
+          type: boolean
+          default: true
+
+    MatchConfigPatch:
+      type: object
+      additionalProperties: false
+      description: "Bản vá partial cho MatchConfig (không có trường bắt buộc; dùng trong tạo phòng tùy biến hoặc PATCH cấu hình phòng)."
+      properties:
+        mapSize:
+          $ref: '#/components/schemas/MapSize'
+        emptySlotsMode:
+          type: string
+          enum: [NEUTRAL_CITIES, BOT_AI]
+        anonymous:
+          type: boolean
+        antiAfkEnabled:
+          type: boolean
+        afkExcludeDenominatorRounds:
+          type: integer
+          minimum: 2
+        afkAutoSurrenderRounds:
+          type: integer
+          minimum: 2
+          description: "Số vòng AFK liên tiếp để tự đầu hàng (bắt buộc >= afkExcludeDenominatorRounds; tự động vô hiệu hóa khi phase1Duration = UNLIMITED)."
+        spectatorChatWithAlive:
+          type: boolean
+        phase1Duration:
+          type: string
+          enum: ["90S", "3M", "5M", "10M", "15M", "UNLIMITED"]
+        phase2Duration:
+          type: string
+          enum: ["20S", "30S", "45S", "60S"]
+        roundLimit:
+          type: ["integer", "null"]
+          enum: [20, 30, 40, null]
+        winCondition:
+          type: string
+          enum: [MAJORITY_50_PLUS_1, SIXTY_PERCENT, CUSTOM, ELIMINATION]
+        customWinThreshold:
+          type: ["integer", "null"]
+          minimum: 4
+          maximum: 52
+          description: "Mốc Thành thị thắng tùy chỉnh: hợp lệ 4..24 cho Map 5, 4..32 cho Map 7, 4..52 cho Map 12; bắt buộc khác null khi winCondition = CUSTOM."
+        antiStalemateEnabled:
+          type: boolean
+        spawnMode:
+          type: string
+          enum: [HOME_CITIES_ONLY, ALL_EMPTY_CITIES]
+        relicMode:
+          type: string
+          enum: [FULL, CITY_ONLY, OFF]
+        dynamicRelicCadence:
+          type: string
+          enum: [EVERY_2_ROUNDS, EVERY_ROUND, OFF]
+        maxActiveRelicDrops:
+          type: integer
+          enum: [1, 2, 3]
+        relicBagCapacity:
+          type: integer
+          enum: [1, 2, 3]
+        relicBagVisibility:
+          type: string
+          enum: [HIDDEN, PUBLIC]
+        capitalIntrinsicDefense:
+          type: boolean
+        revealCityRelics:
+          type: boolean
+        privateChatMode:
+          type: string
+          enum: [GROUP_2_3, ONE_ON_ONE_ONLY, OFF]
+        publicChatEnabled:
+          type: boolean
+
+    MapSizeSpec:
+      type: object
+      additionalProperties: false
+      required:
+        - mapSize
+        - presetCode
+        - label
+        - players
+        - recommendedPlayersMin
+        - recommendedPlayersMax
+        - totalProvinces
+        - totalSC
+        - neutralSC
+        - winMajority
+        - winSixtyPercent
+        - defaultSeed
+      properties:
+        mapSize:
+          $ref: '#/components/schemas/MapSize'
+        presetCode:
+          type: string
+          enum: [small_5, medium_7, full_12]
+        label:
+          type: string
+        players:
+          type: integer
+        recommendedPlayersMin:
+          type: integer
+        recommendedPlayersMax:
+          type: integer
+        totalProvinces:
+          type: integer
+        totalSC:
+          type: integer
+        neutralSC:
+          type: integer
+        winMajority:
+          type: integer
+        winSixtyPercent:
+          type: integer
+        defaultSeed:
+          type: integer
+
+    PresetDefinition:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, config]
+      properties:
+        id:
+          $ref: '#/components/schemas/PresetId'
+        name:
+          type: string
+        description:
+          type: string
+        config:
+          $ref: '#/components/schemas/MatchConfig'
+
+    MapPresetsResponse:
+      type: object
+      additionalProperties: false
+      required: [mapSizes, presets]
+      properties:
+        mapSizes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapSizeSpec'
+        presets:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetDefinition'
+
+    TerrainTile:
+      type: string
+      enum: [LAND, RIVER, BRIDGE, SEA, MOUNTAIN]
+
+    ProvinceScType:
+      type: string
+      enum: [none, capital, home, neutral]
+
+    ProvinceCentroid:
+      type: object
+      additionalProperties: false
+      required: [r, c, x, y]
+      properties:
+        r:
+          type: integer
+        c:
+          type: integer
+        x:
+          type: number
+        y:
+          type: number
+
+    MapProvince:
+      type: object
+      additionalProperties: false
+      required: [id, name, sc, owner, homeFaction, relicClaimed, cells, centroid]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        sc:
+          $ref: '#/components/schemas/ProvinceScType'
+        owner:
+          oneOf:
+            - $ref: '#/components/schemas/WarlordId'
+            - type: "null"
+        homeFaction:
+          oneOf:
+            - $ref: '#/components/schemas/WarlordId'
+            - type: "null"
+        relicClaimed:
+          type: ["boolean", "null"]
+        cells:
+          type: array
+          items:
+            type: array
+            items:
+              type: integer
+            minItems: 2
+            maxItems: 2
+        centroid:
+          $ref: '#/components/schemas/ProvinceCentroid'
+
+    MapFactionInfo:
+      type: object
+      additionalProperties: false
+      required: [id, name, domain, color]
+      properties:
+        id:
+          $ref: '#/components/schemas/WarlordId'
+        name:
+          type: string
+        domain:
+          type: string
+        color:
+          type: string
+
+    EdgeCrossingCell:
+      type: object
+      additionalProperties: false
+      required: [r, c, orient]
+      properties:
+        r:
+          type: integer
+        c:
+          type: integer
+        orient:
+          type: string
+          enum: [horizontal, vertical]
+
+    MapEdge:
+      type: object
+      additionalProperties: false
+      required: [u, v, engineType, directLand, bridges, riverCrossings]
+      properties:
+        u:
+          type: string
+        v:
+          type: string
+        engineType:
+          type: string
+          enum: [land, river]
+        directLand:
+          type: boolean
+        bridges:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeCrossingCell'
+        riverCrossings:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeCrossingCell'
+
+    Tier1ValidationReport:
+      type: object
+      additionalProperties: false
+      required: [pass, edgeLand, pinches, pools, hydro]
+      properties:
+        pass:
+          type: boolean
+        edgeLand:
+          type: integer
+        pinches:
+          type: integer
+        pools:
+          type: integer
+        hydro:
+          type: object
+          additionalProperties: false
+          required: [totalRiver, reachedRiver, inlandSea, ok]
+          properties:
+            totalRiver:
+              type: integer
+            reachedRiver:
+              type: integer
+            inlandSea:
+              type: integer
+            ok:
+              type: boolean
+
+    Tier2ValidationReport:
+      type: object
+      additionalProperties: false
+      required: [pass, count, target, minCells, reach]
+      properties:
+        pass:
+          type: boolean
+        count:
+          type: integer
+        target:
+          type: integer
+        minCells:
+          type: integer
+        reach:
+          type: integer
+
+    MapSnapshotV25:
+      type: object
+      additionalProperties: false
+      required:
+        - generatorVersion
+        - seed
+        - preset
+        - validated
+        - rules
+        - grid
+        - provinces
+        - factions
+        - edges
+        - validationReport
+      properties:
+        generatorVersion:
+          type: string
+          const: "2.5.0"
+        seed:
+          type: integer
+        preset:
+          type: string
+          enum: [small_5, medium_7, full_12]
+        validated:
+          type: boolean
+        rules:
+          type: object
+          additionalProperties: false
+          required: [crossbowWeights, capitalSafetyRange, neutralSCMinLandDist]
+          properties:
+            crossbowWeights:
+              type: object
+              additionalProperties: false
+              required: [directLand, bridgeOnly, riverOnly, maxCost]
+              properties:
+                directLand:
+                  type: integer
+                  const: 1
+                bridgeOnly:
+                  type: integer
+                  const: 2
+                riverOnly:
+                  type: integer
+                  const: 2
+                maxCost:
+                  type: integer
+                  const: 2
+            capitalSafetyRange:
+              type: integer
+              const: 2
+            neutralSCMinLandDist:
+              type: integer
+              const: 2
+        grid:
+          type: object
+          additionalProperties: false
+          required: [rows, cols, terrain, provinceGrid]
+          properties:
+            rows:
+              type: integer
+            cols:
+              type: integer
+            terrain:
+              type: array
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TerrainTile'
+            provinceGrid:
+              type: array
+              items:
+                type: array
+                items:
+                  type: integer
+        provinces:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapProvince'
+        factions:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapFactionInfo'
+        edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapEdge'
+        validationReport:
+          type: object
+          additionalProperties: false
+          required: [tier1, tier2, tier3]
+          properties:
+            tier1:
+              $ref: '#/components/schemas/Tier1ValidationReport'
+            tier2:
+              $ref: '#/components/schemas/Tier2ValidationReport'
+            tier3:
+              type: object
+              additionalProperties: false
+              required:
+                - pass
+                - score
+                - grade
+                - capDegViolations
+                - enemySpread
+                - minSC2
+                - maxSC2
+                - minVoro
+                - isolatedByBridge
+              properties:
+                pass:
+                  type: boolean
+                score:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                grade:
+                  type: string
+                  enum: [S, A, B, C]
+                capDegViolations:
+                  type: integer
+                enemySpread:
+                  type: integer
+                minSC2:
+                  type: integer
+                maxSC2:
+                  type: integer
+                minVoro:
+                  type: integer
+                isolatedByBridge:
+                  type: integer
+
+    CreateRoomRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        preset:
+          $ref: '#/components/schemas/PresetId'
+        seed:
+          type: integer
+          minimum: 1
+        isPublic:
+          type: boolean
+          default: true
+        config:
+          $ref: '#/components/schemas/MatchConfigPatch'
+
+    UpdateRoomConfigRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        preset:
+          $ref: '#/components/schemas/PresetId'
+        seed:
+          type: integer
+          minimum: 1
+        config:
+          $ref: '#/components/schemas/MatchConfigPatch'
+
+    RoomMember:
+      type: object
+      additionalProperties: false
+      required: [userId, username, isGuest, isHost, isReady, joinedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        isGuest:
+          type: boolean
+        isHost:
+          type: boolean
+        isReady:
+          type: boolean
+        joinedAt:
+          type: string
+          format: date-time
+
+    RoomSummary:
+      type: object
+      additionalProperties: false
+      required: [roomCode, status, hostUsername, mapSize, memberCount, maxPlayers, isPublic, createdAt]
+      properties:
+        roomCode:
+          type: string
+        status:
+          $ref: '#/components/schemas/RoomStatus'
+        hostUsername:
+          type: string
+        mapSize:
+          $ref: '#/components/schemas/MapSize'
+        memberCount:
+          type: integer
+        maxPlayers:
+          type: integer
+        isPublic:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    RoomListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, nextPageToken]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomSummary'
+        nextPageToken:
+          type: ["string", "null"]
+
+    RoomDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - roomCode
+        - status
+        - hostUserId
+        - isPublic
+        - mapSeed
+        - config
+        - members
+        - warningLowPlayers
+        - matchId
+        - createdAt
+      properties:
+        roomCode:
+          type: string
+        status:
+          $ref: '#/components/schemas/RoomStatus'
+        hostUserId:
+          type: string
+          format: uuid
+        isPublic:
+          type: boolean
+        mapSeed:
+          type: integer
+        config:
+          $ref: '#/components/schemas/MatchConfig'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomMember'
+        warningLowPlayers:
+          type: boolean
+        matchId:
+          type: ["string", "null"]
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    LeaveRoomResponse:
+      type: object
+      additionalProperties: false
+      required: [left, roomClosed]
+      properties:
+        left:
+          type: boolean
+        roomClosed:
+          type: boolean
+
+    StartMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [matchId, roomCode]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        roomCode:
+          type: string
+
+    Order:
+      type: object
+      additionalProperties: false
+      required: [warlordId, unitProvinceId, actionType, targetProvinceId, relic, orderIndex]
+      properties:
+        warlordId:
+          $ref: '#/components/schemas/WarlordId'
+        unitProvinceId:
+          type: string
+        actionType:
+          $ref: '#/components/schemas/ActionType'
+        targetProvinceId:
+          type: string
+        relic:
+          oneOf:
+            - $ref: '#/components/schemas/RelicType'
+            - type: "null"
+        orderIndex:
+          type: integer
+          minimum: 0
+
+    OrderValidationResult:
+      type: object
+      additionalProperties: false
+      required: [valid, unitProvinceId, targetProvinceId, reasonCode]
+      properties:
+        valid:
+          type: boolean
+        unitProvinceId:
+          type: string
+        targetProvinceId:
+          type: string
+        reasonCode:
+          type: ["string", "null"]
+          enum:
+            - OK
+            - NO_UNIT_AT_ORIGIN
+            - NOT_OWNER
+            - INVALID_RELIC_PAIR
+            - RELIC_NOT_OWNED
+            - OUT_OF_RANGE
+            - BLOCKED_BUFFER
+            - SELF_CROSSBOW_FORBIDDEN
+            - null
+
+    UnitState:
+      type: object
+      additionalProperties: false
+      required: [provinceId, warlordId]
+      properties:
+        provinceId:
+          type: string
+        warlordId:
+          $ref: '#/components/schemas/WarlordId'
+
+    CityOwnershipState:
+      type: object
+      additionalProperties: false
+      required: [provinceId, ownerWarlordId, relicClaimed, revealedRelic]
+      properties:
+        provinceId:
+          type: string
+        ownerWarlordId:
+          oneOf:
+            - $ref: '#/components/schemas/WarlordId'
+            - type: "null"
+        relicClaimed:
+          type: boolean
+        revealedRelic:
+          oneOf:
+            - $ref: '#/components/schemas/RelicType'
+            - type: "null"
+
+    DynamicRelicDropPoint:
+      type: object
+      additionalProperties: false
+      required: [provinceId, spawnedRound]
+      properties:
+        provinceId:
+          type: string
+        spawnedRound:
+          type: integer
+
+    FactionPublicSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - warlordId
+        - displayName
+        - status
+        - cityCount
+        - unitCount
+        - consecutiveAfkRounds
+        - isAfkExcludedFromVote
+        - publicRelicBag
+      properties:
+        warlordId:
+          $ref: '#/components/schemas/WarlordId'
+        displayName:
+          type: string
+        status:
+          $ref: '#/components/schemas/PlayerStatus'
+        cityCount:
+          type: integer
+        unitCount:
+          type: integer
+        consecutiveAfkRounds:
+          type: integer
+        isAfkExcludedFromVote:
+          type: boolean
+        publicRelicBag:
+          type: ["array", "null"]
+          items:
+            $ref: '#/components/schemas/RelicType'
+
+    ChatChannelSummary:
+      type: object
+      additionalProperties: false
+      required: [channelId, channelType, memberWarlordIds, unreadCount]
+      properties:
+        channelId:
+          type: string
+          format: uuid
+        channelType:
+          type: string
+          enum: [PUBLIC, PRIVATE, SPECTATOR]
+        memberWarlordIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarlordId'
+        unreadCount:
+          type: integer
+
+    OrderResolutionOutcome:
+      type: object
+      additionalProperties: false
+      required: [order, status, cutBy, movedTo]
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+        status:
+          type: string
+          enum: [SUCCEEDED, BOUNCED_EDGE, BOUNCED_TILE, CUT, DESTROYED, BLOCKED_DOMINO, INVALID_FALLBACK]
+        cutBy:
+          type: ["string", "null"]
+        movedTo:
+          type: ["string", "null"]
+
+    RoundResolution:
+      type: object
+      additionalProperties: false
+      required:
+        - roundNumber
+        - orders
+        - outcomes
+        - destroyedUnits
+        - cityOwnershipChanges
+        - claimedCityRelics
+        - pickedDynamicDrops
+        - spawnedDynamicDrops
+        - eliminatedWarlords
+        - stalemateCounterAfter
+      properties:
+        roundNumber:
+          type: integer
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderResolutionOutcome'
+        destroyedUnits:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnitState'
+        cityOwnershipChanges:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [provinceId, previousOwner, newOwner]
+            properties:
+              provinceId:
+                type: string
+              previousOwner:
+                oneOf:
+                  - $ref: '#/components/schemas/WarlordId'
+                  - type: "null"
+              newOwner:
+                oneOf:
+                  - $ref: '#/components/schemas/WarlordId'
+                  - type: "null"
+        claimedCityRelics:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [provinceId, warlordId, relic]
+            properties:
+              provinceId:
+                type: string
+              warlordId:
+                $ref: '#/components/schemas/WarlordId'
+              relic:
+                oneOf:
+                  - $ref: '#/components/schemas/RelicType'
+                  - type: "null"
+                description: "Chỉ trả về loại Bảo vật cho chính người nhặt, khi relicBagVisibility=PUBLIC, hoặc trong GET /replay sau khi trận FINISHED; các trường hợp khác trả null để bảo vệ Fog of Information."
+        pickedDynamicDrops:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [provinceId, warlordId, relic]
+            properties:
+              provinceId:
+                type: string
+              warlordId:
+                $ref: '#/components/schemas/WarlordId'
+              relic:
+                oneOf:
+                  - $ref: '#/components/schemas/RelicType'
+                  - type: "null"
+                description: "Chỉ trả về loại Bảo vật cho chính người nhặt, khi relicBagVisibility=PUBLIC, hoặc trong GET /replay sau khi trận FINISHED; các trường hợp khác trả null để bảo vệ Fog of Information."
+        spawnedDynamicDrops:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicRelicDropPoint'
+        eliminatedWarlords:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarlordId'
+        stalemateCounterAfter:
+          type: integer
+
+    PlayerScopedMatchState:
+      type: object
+      additionalProperties: false
+      required:
+        - matchId
+        - roomCode
+        - matchStatus
+        - currentRound
+        - currentPhase
+        - phaseEndsAt
+        - serverTime
+        - config
+        - mapMeta
+        - viewerRole
+        - myWarlordId
+        - myRelicBag
+        - myOrders
+        - myOrdersLocked
+        - myPendingBuildDelta
+        - lockProgress
+        - drawVoteStatus
+        - stalemateCounter
+        - units
+        - cities
+        - dynamicRelicDrops
+        - factions
+        - chatChannels
+        - lastRoundResolution
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        roomCode:
+          type: string
+        matchStatus:
+          $ref: '#/components/schemas/MatchStatus'
+        currentRound:
+          type: integer
+        currentPhase:
+          $ref: '#/components/schemas/PhaseType'
+        phaseEndsAt:
+          type: ["string", "null"]
+          format: date-time
+        serverTime:
+          type: string
+          format: date-time
+        config:
+          $ref: '#/components/schemas/MatchConfig'
+        mapMeta:
+          type: object
+          additionalProperties: false
+          required: [mapSize, mapSeed, generatorVersion]
+          description: "Metadata bản đồ tĩnh; client tải hình học đầy đủ 1 lần qua GET /api/v1/matches/{matchId}/map."
+          properties:
+            mapSize:
+              $ref: '#/components/schemas/MapSize'
+            mapSeed:
+              type: integer
+            generatorVersion:
+              type: string
+        viewerRole:
+          type: string
+          enum: [PLAYER, SPECTATOR]
+        myWarlordId:
+          oneOf:
+            - $ref: '#/components/schemas/WarlordId'
+            - type: "null"
+        myRelicBag:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelicType'
+        myOrders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        myOrdersLocked:
+          type: boolean
+        myPendingBuildDelta:
+          type: integer
+          description: ">0 là số quân được sinh; <0 là số quân phải giải tán"
+        lockProgress:
+          type: object
+          additionalProperties: false
+          required: [lockedCount, activeCount]
+          properties:
+            lockedCount:
+              type: integer
+            activeCount:
+              type: integer
+        drawVoteStatus:
+          type: object
+          additionalProperties: false
+          required: [activeProposal, yesVotes, requiredVotes, myVote]
+          properties:
+            activeProposal:
+              type: boolean
+            yesVotes:
+              type: integer
+            requiredVotes:
+              type: integer
+            myVote:
+              type: ["boolean", "null"]
+        stalemateCounter:
+          type: integer
+        units:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnitState'
+        cities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CityOwnershipState'
+        dynamicRelicDrops:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicRelicDropPoint'
+        factions:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactionPublicSummary'
+        chatChannels:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatChannelSummary'
+        lastRoundResolution:
+          oneOf:
+            - $ref: '#/components/schemas/RoundResolution'
+            - type: "null"
+
+    RoundSummaryItem:
+      type: object
+      additionalProperties: false
+      required: [roundNumber, destroyedCount, ownershipChangeCount, stalemateCounterAfter]
+      properties:
+        roundNumber:
+          type: integer
+        destroyedCount:
+          type: integer
+        ownershipChangeCount:
+          type: integer
+        stalemateCounterAfter:
+          type: integer
+
+    RoundSummaryListResponse:
+      type: object
+      additionalProperties: false
+      required: [matchId, rounds]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoundSummaryItem'
+
+    RevealedIdentity:
+      type: object
+      additionalProperties: false
+      required: [warlordId, userId, username]
+      properties:
+        warlordId:
+          $ref: '#/components/schemas/WarlordId'
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+
+    FullMatchReplay:
+      type: object
+      additionalProperties: false
+      required:
+        - matchId
+        - mapSeed
+        - rngSeed
+        - config
+        - mapSnapshot
+        - finishReason
+        - winnerWarlordIds
+        - revealedIdentities
+        - rounds
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        mapSeed:
+          type: integer
+        rngSeed:
+          type: integer
+        config:
+          $ref: '#/components/schemas/MatchConfig'
+        mapSnapshot:
+          $ref: '#/components/schemas/MapSnapshotV25'
+        finishReason:
+          type: string
+          enum: [WIN_THRESHOLD, LAST_SURVIVOR, ROUND_LIMIT, VOTE_DRAW, STALEMATE_AUTO_DRAW]
+        winnerWarlordIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarlordId'
+        revealedIdentities:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevealedIdentity'
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoundResolution'
+
+    UserMatchHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [matchId, mapSize, myWarlordId, status, totalRounds, isWinner, createdAt, finishedAt]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        mapSize:
+          $ref: '#/components/schemas/MapSize'
+        myWarlordId:
+          $ref: '#/components/schemas/WarlordId'
+        status:
+          $ref: '#/components/schemas/MatchStatus'
+        totalRounds:
+          type: integer
+        isWinner:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: ["string", "null"]
+          format: date-time
+
+    UserMatchHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [items, page, limit, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserMatchHistoryItem'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+
+    ModerationReportRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, roundNumber]
+      properties:
+        targetWarlordId:
+          oneOf:
+            - $ref: '#/components/schemas/WarlordId'
+            - type: "null"
+        channelId:
+          type: ["string", "null"]
+          format: uuid
+        messageId:
+          type: ["string", "null"]
+          format: uuid
+        roundNumber:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          enum: [HARASSMENT, HATE_SPEECH, SPAM, CHEATING_COLLUSION, OTHER]
+        details:
+          type: string
+          maxLength: 1000
+
+    ModerationReportResponse:
+      type: object
+      additionalProperties: false
+      required: [reportId, status, createdAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, REVIEWED, RESOLVED]
+        createdAt:
+          type: string
+          format: date-time

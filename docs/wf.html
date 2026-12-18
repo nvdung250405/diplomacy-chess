@@ -1,0 +1,2873 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ĐẠI VIỆT CỔ ĐỒ — Studio v2.5 (GDD v7.6 Validated)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; font-family: "Inter", system-ui, -apple-system, sans-serif; }
+    body { background-color: #0d1218; color: #e2e8f0; overflow-x: hidden; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1218; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    #viewportSvg { touch-action: none; }
+    .prov-group { transition: filter 0.08s ease; }
+    .prov-group:hover { filter: brightness(1.05); }
+    .bridge-slot-hit { cursor: pointer; transition: fill 0.12s ease, stroke 0.12s ease; }
+    .bridge-slot-hit:hover { fill: rgba(245, 158, 11, 0.45); stroke: #fef3c7; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP HEADER BAR -->
+  <header class="bg-[#111822] border-b border-slate-800 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 z-30 shadow-xl">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-lg bg-[#9e3426] border border-[#d66d5c] flex items-center justify-center text-[#fff4e6] font-extrabold text-sm shadow-inner shrink-0">
+        ĐV
+      </div>
+      <div>
+        <h1 class="text-sm font-extrabold tracking-wide text-slate-100 leading-tight">
+          ĐẠI VIỆT CỔ ĐỒ <span class="text-amber-400 font-bold">· Studio v2.5</span>
+        </h1>
+        <p class="text-[10.5px] text-slate-400">
+          GDD v7.6 Validated · Generator v2.5.0 · Nỏ Thần (đất=1, cầu/sông=2) · Đệm SC (land ≥ 2)
+        </p>
+      </div>
+    </div>
+
+    <!-- Map Size Selector Pills -->
+    <div class="flex items-center bg-[#0b1016] p-1 rounded-xl border border-slate-800 gap-1" id="sizeTabs">
+      <button data-size="5" class="size-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">
+        Nhỏ (5 · 55)
+      </button>
+      <button data-size="7" class="size-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow">
+        Vừa (7 · 75)
+      </button>
+      <button data-size="12" class="size-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">
+        Đầy đủ (12 · 125)
+      </button>
+    </div>
+
+    <!-- Seed & Export Controls -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <div class="flex items-center bg-[#0b1016] border border-slate-700 rounded-lg px-2 py-1 gap-1.5">
+        <span class="text-[11px] text-slate-400 font-semibold">Seed:</span>
+        <input id="seedInput" type="number" value="1473" class="w-16 bg-transparent text-amber-400 font-mono text-xs font-bold focus:outline-none" />
+      </div>
+      <button id="btnRandom" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 text-xs font-semibold transition">
+        Random Map
+      </button>
+      <button id="btnExportSvg" class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white border border-sky-500/50 text-xs font-semibold transition">
+        Xuất SVG
+      </button>
+      <button id="btnExportJson" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-slate-950 border border-amber-400/60 text-xs font-bold transition">
+        Xuất JSON (Engine)
+      </button>
+    </div>
+  </header>
+
+  <!-- RUNTIME ERROR BANNER -->
+  <div id="runtimeErrorBanner" class="hidden bg-rose-950/95 border-b border-rose-600/70 px-4 py-2 text-xs text-rose-100 flex items-center justify-between gap-3 z-40">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="px-1.5 py-0.5 rounded bg-rose-700 text-white font-extrabold text-[10px] shrink-0">LỖI RUNTIME</span>
+      <span id="runtimeErrorText" class="font-mono truncate"></span>
+    </div>
+    <button id="btnCloseError" class="px-2 py-0.5 rounded bg-rose-800 hover:bg-rose-700 text-[11px] font-bold shrink-0">Đóng</button>
+  </div>
+
+  <!-- MAIN 3-COLUMN WORKSPACE -->
+  <div class="flex-1 flex flex-col lg:flex-row min-h-0">
+
+    <!-- LEFT SIDEBAR (~240px) -->
+    <aside class="w-full lg:w-60 bg-[#111822] border-b lg:border-b-0 lg:border-r border-slate-800 p-2.5 flex flex-col gap-3 shrink-0 overflow-y-auto lg:max-h-[calc(100vh-56px)]">
+      <!-- Interaction Modes -->
+      <div>
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5 px-1">
+          Chế độ tương tác
+        </div>
+        <div class="grid grid-cols-3 lg:grid-cols-1 gap-1" id="modeButtons">
+          <button data-mode="inspect" class="mode-btn text-left px-2.5 py-2 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow">
+            1. Phân tích tỉnh
+          </button>
+          <button data-mode="range" class="mode-btn text-left px-2.5 py-2 rounded-lg text-xs font-bold transition bg-[#0b1016] text-slate-300 hover:bg-slate-800 border border-slate-800">
+            2. Thử tầm quân
+          </button>
+          <button data-mode="bridge" class="mode-btn text-left px-2.5 py-2 rounded-lg text-xs font-bold transition bg-[#0b1016] text-slate-300 hover:bg-slate-800 border border-slate-800">
+            3. Sửa Cầu (Live)
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode 2: Range Tester Subpanel -->
+      <div id="subRange" class="hidden bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 space-y-2">
+        <div class="text-[10.5px] font-bold text-amber-400">Lệnh kiểm thử (GDD v7.6):</div>
+        <select id="rangeActionSelect" class="w-full bg-[#161f2c] text-slate-100 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold cursor-pointer focus:outline-none">
+          <option value="melee">Cận chiến (1 cạnh đất/cầu)</option>
+          <option value="horse">Ngựa Sắt (đúng 2 cạnh đất/cầu — Đột kích / Tăng viện)</option>
+          <option value="crossbow" selected>Nỏ Thần (đất liền=1, cầu/sông=2)</option>
+          <option value="seal">Ấn Cổ Loa (Kiên cố · Tự thủ + Bọc lót 1 cạnh đất/cầu)</option>
+        </select>
+        <div id="rangeLegend" class="space-y-1 text-[10.5px] text-slate-300 pt-0.5"></div>
+        <div id="sealRangeNote" class="hidden bg-amber-950/40 border border-amber-500/40 rounded-lg p-2 text-[10.5px] text-amber-200 leading-snug"></div>
+      </div>
+
+      <!-- Mode 3: Live Bridge Subpanel -->
+      <div id="subBridge" class="hidden bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 leading-snug">
+        Bấm vào <span class="text-amber-400 font-bold">ô sông nét đứt</span> để bật/tắt cầu gỗ trực tiếp. Hệ thống tự động kiểm định lại cả 3 tầng và khóa xuất nếu vi phạm.
+      </div>
+
+      <!-- Display Layers -->
+      <div class="border-t border-slate-800 pt-2.5 space-y-2">
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 px-1">
+          Lớp hiển thị
+        </div>
+        <div class="bg-[#0b1016] border border-slate-800 rounded-lg p-2">
+          <div class="flex justify-between text-[11px] mb-1">
+            <span class="text-slate-400">Bo bờ biển:</span>
+            <span id="valCoast" class="font-bold text-amber-400">55%</span>
+          </div>
+          <input type="range" id="rngCoast" min="0" max="100" value="55" class="w-full accent-amber-500 cursor-pointer" />
+        </div>
+
+        <div class="space-y-1 text-xs">
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[#0b1016] border border-slate-800 cursor-pointer select-none hover:border-slate-700">
+            <input type="checkbox" id="chkGrid" class="accent-amber-500" />
+            <span>Lưới ô vuông</span>
+          </label>
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[#0b1016] border border-slate-800 cursor-pointer select-none hover:border-slate-700">
+            <input type="checkbox" id="chkGraph" class="accent-amber-500" />
+            <span>Đồ thị 2 lớp (Land/River)</span>
+          </label>
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[#0b1016] border border-slate-800 cursor-pointer select-none hover:border-slate-700">
+            <input type="checkbox" id="chkNames" checked class="accent-amber-500" />
+            <span>Tên tỉnh lịch sử</span>
+          </label>
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[#0b1016] border border-slate-800 cursor-pointer select-none hover:border-slate-700">
+            <input type="checkbox" id="chkCapThreat" class="accent-rose-500" />
+            <span class="text-rose-300">Vùng đe dọa Thủ đô (Tầm 2)</span>
+          </label>
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[#0b1016] border border-slate-800 cursor-pointer select-none hover:border-slate-700">
+            <input type="checkbox" id="chkScBuffer" class="accent-sky-500" />
+            <span class="text-sky-300">Vành đai đệm SC (land = 1)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Province Inspector -->
+      <div class="border-t border-slate-800 pt-2.5 mt-auto">
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5 px-1">
+          Chi tiết tỉnh
+        </div>
+        <div id="inspectorContent" class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400 leading-relaxed">
+          Di chuột hoặc bấm vào một tỉnh để xem thông số đồ thị 2 lớp và khoảng cách BFS tới quê nhà gần nhất.
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: INTERACTIVE SVG CANVAS -->
+    <main class="flex-1 flex flex-col min-w-0 p-2 bg-[#0a0f14] relative">
+      <div id="canvasContainer" class="flex-1 bg-[#0f1722] border border-slate-800 rounded-2xl relative overflow-hidden shadow-2xl min-h-[480px] flex items-center justify-center">
+        <svg id="viewportSvg" class="w-full h-full max-h-[85vh] select-none cursor-grab"></svg>
+
+        <!-- Top-Right Validation Status Pill -->
+        <div id="statusPill" class="absolute top-3 right-3 px-3 py-1 rounded-lg text-[11px] font-mono font-bold border shadow-lg bg-emerald-950/90 text-emerald-300 border-emerald-600/60">
+          VALIDATED | 0 ms
+        </div>
+
+        <!-- Bottom-Left Pan & Zoom Controls -->
+        <div class="absolute bottom-3 left-3 flex items-center gap-1.5 bg-[#111822]/95 backdrop-blur border border-slate-700 p-1.5 rounded-xl shadow-lg">
+          <button id="btnZoomIn" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-sm">+</button>
+          <button id="btnZoomOut" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-sm">−</button>
+          <button id="btnZoomReset" class="px-2.5 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px]">Vừa khung</button>
+          <span id="zoomBadge" class="text-[11px] text-amber-400 px-1.5 font-mono font-bold">100%</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR (~290px) -->
+    <aside class="w-full lg:w-[300px] xl:w-[315px] bg-[#111822] border-t lg:border-t-0 lg:border-l border-slate-800 p-2.5 flex flex-col gap-2.5 overflow-y-auto lg:max-h-[calc(100vh-56px)] shrink-0">
+      <!-- Right Tabs -->
+      <div class="grid grid-cols-2 bg-[#0b1016] p-1 rounded-xl border border-slate-800 gap-1">
+        <button id="tabAuditBtn" class="py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950">
+          Kiểm định 3 Tầng
+        </button>
+        <button id="tabStressBtn" class="py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-800">
+          Stress-Test 20 Seed
+        </button>
+      </div>
+
+      <!-- TAB 1: 3-TIER VALIDATION -->
+      <div id="tabAuditPanel" class="flex flex-col gap-2.5">
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold uppercase">Trạng thái</div>
+            <div id="sumStatus" class="text-xs font-extrabold text-emerald-400 mt-0.5">VALIDATED</div>
+          </div>
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold uppercase">Thời gian</div>
+            <div id="sumTime" class="text-xs font-extrabold text-slate-100 mt-0.5 font-mono">0 ms</div>
+          </div>
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold uppercase">Điểm cân bằng</div>
+            <div id="sumScore" class="text-xs font-extrabold text-amber-400 mt-0.5 font-mono">0 / 100</div>
+          </div>
+        </div>
+
+        <!-- Tier 1, 2, 3 Reports -->
+        <div id="tier1Box" class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 text-[11px]"></div>
+        <div id="tier2Box" class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 text-[11px]"></div>
+        <div id="tier3Box" class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 text-[11px]"></div>
+
+        <!-- Faction Balance Table -->
+        <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-400">Bảng cân bằng Sứ Quân</span>
+            <span class="text-[9.5px] text-slate-400 font-mono">SC1=0 · Voro≥1</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[10.5px] text-left">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800 font-mono">
+                  <th class="py-1 pr-1 font-semibold">Sứ quân</th>
+                  <th class="py-1 px-1 text-center" title="Bậc land của Thủ đô">Bậc★</th>
+                  <th class="py-1 px-1 text-center" title="Số SC vô chủ ở khoảng cách land = 1">SC1</th>
+                  <th class="py-1 px-1 text-center" title="Số SC vô chủ ở khoảng cách land = 2">SC2</th>
+                  <th class="py-1 px-1 text-center" title="BFS trung bình tới mọi SC vô chủ">BFS</th>
+                  <th class="py-1 px-1 text-center" title="Số SC vô chủ thuộc vùng Voronoi">Voro</th>
+                  <th class="py-1 pl-1 text-center" title="Khoảng cách land tới địch gần nhất">Địch</th>
+                </tr>
+              </thead>
+              <tbody id="factionTableBody" class="divide-y divide-slate-800/60 font-mono"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: STRESS-TEST & BENCHMARK -->
+      <div id="tabStressPanel" class="hidden flex-col gap-2.5">
+        <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 space-y-2">
+          <p class="text-[11px] text-slate-400 leading-snug">
+            Kiểm định tự động với <strong>Generator v2.5.0</strong> (Nỏ Thần đất=1, cầu/sông=2; Tarjan cầu cắt toàn cụm quê) để đo tỷ lệ đạt chuẩn 3 tầng.
+          </p>
+          <div class="flex items-center justify-between bg-[#111822] border border-slate-700 rounded-lg px-2.5 py-1.5">
+            <span class="text-[11px] text-slate-300 font-semibold">Base Seed (tái lập):</span>
+            <input id="stressBaseSeed" type="number" value="1001" class="w-20 bg-transparent text-right text-amber-400 font-mono text-xs font-bold focus:outline-none" />
+          </div>
+          <button id="btnRunStress" class="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow">
+            Chạy Stress-Test 20 Seed
+          </button>
+          <button id="btnRunStressAll" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-bold transition">
+            Stress-Test cả 3 cỡ (5 / 7 / 12)
+          </button>
+          <button id="btnRunBenchmark15" class="w-full py-2 rounded-lg bg-sky-700 hover:bg-sky-600 text-white border border-sky-500/60 text-xs font-extrabold transition shadow">
+            Benchmark 15 Seed cố định
+          </button>
+          <div id="stressProgressWrap" class="hidden space-y-1 pt-1">
+            <div class="flex justify-between text-[10.5px] text-slate-400 font-mono">
+              <span id="stressProgressLabel">Đang chạy...</span>
+              <span id="stressProgressPct">0/20</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div id="stressProgressBar" class="h-full bg-amber-500 transition-all duration-100" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="stressSummary" class="hidden grid grid-cols-2 gap-1.5 text-center">
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold">Pass Rate</div>
+            <div id="stPassRate" class="text-sm font-extrabold text-emerald-400 font-mono">0%</div>
+          </div>
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold">TB Thời gian</div>
+            <div id="stAvgTime" class="text-sm font-extrabold text-sky-400 font-mono">0 ms</div>
+          </div>
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold">Điểm (Min/TB/Max)</div>
+            <div id="stAvgScore" class="text-xs font-extrabold text-amber-400 font-mono">0 / 0 / 0</div>
+          </div>
+          <div class="bg-[#0b1016] border border-slate-800 rounded-xl p-2">
+            <div class="text-[9.5px] text-slate-400 font-bold">Hạng S/A/B/C</div>
+            <div id="stGrades" class="text-xs font-extrabold text-slate-200 font-mono">0/0/0/0</div>
+          </div>
+        </div>
+
+        <div id="stressAllTableWrap" class="hidden bg-[#0b1016] border border-slate-800 rounded-xl p-2.5 overflow-x-auto">
+          <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5">Tổng kết theo cỡ bản đồ</div>
+          <table class="w-full text-[10px] text-left font-mono">
+            <thead>
+              <tr class="text-slate-400 border-b border-slate-800">
+                <th class="py-1 pr-1">Cỡ</th>
+                <th class="py-1 px-1 text-center">Pass</th>
+                <th class="py-1 px-1 text-center">TB ms</th>
+                <th class="py-1 px-1 text-center">Min/TB/Max</th>
+                <th class="py-1 pl-1 text-center">S/A/B/C</th>
+              </tr>
+            </thead>
+            <tbody id="stressAllTableBody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+
+        <div id="stressFailWrap" class="hidden bg-[#0b1016] border border-slate-800 rounded-xl p-2.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-rose-400">Log Seed Thất Bại</span>
+            <span id="stressFailCount" class="text-[9.5px] text-slate-400 font-mono">0 lỗi</span>
+          </div>
+          <div id="stressFailList" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <div id="stressTopWrap" class="hidden bg-[#0b1016] border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5">Top 5 Seed tốt nhất (bấm để nạp)</div>
+          <div id="stressTopList" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-[#161f2c] text-slate-100 border border-amber-500/70 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl opacity-0 pointer-events-none transition-all duration-200 translate-y-2 z-50"></div>
+
+  <script>
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const GENERATOR_VERSION = "2.5.0";
+    const FIXED_BENCHMARK_SEEDS = [101, 202, 303, 404, 505];
+
+    // =========================================================================
+    // 1. PRESETS & HISTORICAL WARLORD DATA (GDD v7.6)
+    // =========================================================================
+    const MAP_CONFIGS = {
+      5: {
+        id: "small_5", label: "Nhỏ (5 · 55)", players: 5,
+        targetProvinces: 55, targetNeutralSC: 9, totalSC: 24, winThreshold: 13,
+        cols: 32, rows: 26, cellSize: 27, rivers: 2, defaultSeed: 5512
+      },
+      7: {
+        id: "medium_7", label: "Vừa (7 · 75)", players: 7,
+        targetProvinces: 75, targetNeutralSC: 11, totalSC: 32, winThreshold: 17,
+        cols: 38, rows: 30, cellSize: 24, rivers: 3, defaultSeed: 1473
+      },
+      12: {
+        id: "full_12", label: "Đầy đủ (12 · 125)", players: 12,
+        targetProvinces: 125, targetNeutralSC: 16, totalSC: 52, winThreshold: 27,
+        cols: 48, rows: 38, cellSize: 19, rivers: 4, defaultSeed: 1207
+      }
+    };
+
+    const WARLORDS = [
+      { id: "DINH_BO_LINH",    name: "Đinh Bộ Lĩnh",    domain: "Hoa Lư",        color: "#c44536", dark: "#731e14" },
+      { id: "PHAM_BACH_HO",    name: "Phạm Bạch Hổ",    domain: "Đằng Châu",     color: "#cc9329", dark: "#78520c" },
+      { id: "DO_CANH_THAC",    name: "Đỗ Cảnh Thạc",    domain: "Đỗ Động Giang", color: "#a85f3e", dark: "#633018" },
+      { id: "KIEU_CONG_HAN",   name: "Kiều Công Hãn",   domain: "Phong Châu",    color: "#4f6599", dark: "#273559" },
+      { id: "NGO_XUONG_XI",    name: "Ngô Xương Xí",    domain: "Bình Kiều",     color: "#855283", dark: "#4c274a" },
+      { id: "TRAN_LAM",        name: "Trần Lãm",        domain: "Bố Hải Khẩu",   color: "#3b8266", dark: "#1a4c39" },
+      { id: "LY_KHUE",         name: "Lý Khuê",         domain: "Siêu Loại",     color: "#3d8596", dark: "#1a4d59" },
+      { id: "NGUYEN_SIEU",     name: "Nguyễn Siêu",     domain: "Tây Phù Liệt",  color: "#ba5e7a", dark: "#6b293e" },
+      { id: "NGUYEN_THU_TIEP", name: "Nguyễn Thủ Tiệp", domain: "Tiên Du",       color: "#6f8a43", dark: "#3d501d" },
+      { id: "NGUYEN_KHOAN",    name: "Nguyễn Khoan",    domain: "Tam Đái",       color: "#5f738a", dark: "#2e3d4f" },
+      { id: "KIEU_THUAN",      name: "Kiều Thuận",      domain: "Hồi Hồ",        color: "#947349", dark: "#543d20" },
+      { id: "LA_DUONG",        name: "Lã Đường",        domain: "Tế Giang",      color: "#cc7541", dark: "#783b16" }
+    ];
+    const WARLORD_MAP = Object.fromEntries(WARLORDS.map(w => [w.id, w]));
+
+    const HISTORICAL_NAMES = [
+      "Hoa Lư", "Cổ Loa", "Phong Châu", "Đằng Châu", "Bình Kiều", "Tây Phù Liệt", "Tam Đái", "Tiên Du",
+      "Siêu Loại", "Tế Giang", "Bố Hải Khẩu", "Hồi Hồ", "Đỗ Động Giang", "Bạch Hạc", "Luy Lâu", "Đông Kết",
+      "Đại La", "Vũ Ninh", "Quốc Oai", "Ứng Hòa", "Khoái Châu", "Sơn Tây", "Trường Yên", "Hồng Châu",
+      "Nam Sách", "Lạng Giang", "Thái Nguyên", "Đoan Hùng", "Việt Trì", "Sơn Nam", "Thiên Trường", "Nghĩa Hưng",
+      "Mỹ Lộc", "Vụ Bản", "Ý Yên", "Lý Nhân", "Kim Bảng", "Duy Tiên", "Thanh Liêm", "Bình Lục",
+      "Gia Viễn", "Yên Mô", "Yên Khánh", "Nho Quan", "Kim Sơn", "Phú Xuyên", "Thường Tín", "Thanh Oai",
+      "Chương Mỹ", "Mỹ Đức", "Hoài Đức", "Đan Phượng", "Phúc Thọ", "Thạch Thất", "Ba Vì", "Đông Anh",
+      "Sóc Sơn", "Mê Linh", "Gia Lâm", "Từ Sơn", "Thuận Thành", "Quế Võ", "Yên Phong", "Gia Bình",
+      "Lương Tài", "Văn Giang", "Văn Lâm", "Mỹ Hào", "Yên Mỹ", "Ân Thi", "Kim Động", "Phù Cừ",
+      "Tiên Lữ", "Hưng Hà", "Đông Hưng", "Quỳnh Phụ", "Thái Thụy", "Tiền Hải", "Kiến Xương", "Vũ Thư",
+      "Chí Linh", "Kinh Môn", "Kim Thành", "Thanh Hà", "Cẩm Giàng", "Bình Giang", "Gia Lộc", "Tứ Kỳ",
+      "Ninh Giang", "Thanh Miện", "Thủy Nguyên", "An Dương", "An Lão", "Kiến Thụy", "Tiên Lãng", "Vĩnh Bảo",
+      "Đông Triều", "Uông Bí", "Quảng Yên", "Hoành Bồ", "Lục Nam", "Lục Ngạn", "Yên Dũng", "Việt Yên",
+      "Hiệp Hòa", "Tân Yên", "Yên Thế", "Phổ Yên", "Phú Bình", "Đồng Hỷ", "Đại Từ", "Định Hóa",
+      "Sông Lô", "Lập Thạch", "Tam Dương", "Tam Đảo", "Bình Xuyên", "Yên Lạc", "Vĩnh Tường", "Lâm Thao",
+      "Phù Ninh", "Thanh Ba", "Hạ Hòa", "Cẩm Khê", "Yên Lập", "Thanh Sơn", "Thanh Thủy", "Kỳ Sơn",
+      "Lương Sơn", "Kim Bôi", "Lạc Thủy", "Yên Thủy", "Nga Sơn", "Hà Trung", "Hậu Lộc", "Hoằng Hóa"
+    ];
+
+    // =========================================================================
+    // 2. SEEDED PRNG (Mulberry32) & BINARY MIN-HEAP
+    // =========================================================================
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    class BinaryMinHeap {
+      constructor() { this.data = []; }
+      get size() { return this.data.length; }
+      push(item) {
+        const d = this.data;
+        d.push(item);
+        let i = d.length - 1;
+        while (i > 0) {
+          const p = (i - 1) >> 1;
+          if (d[p].cost <= d[i].cost) break;
+          const tmp = d[p]; d[p] = d[i]; d[i] = tmp;
+          i = p;
+        }
+      }
+      pop() {
+        const d = this.data;
+        if (d.length === 0) return null;
+        const top = d[0];
+        const last = d.pop();
+        if (d.length > 0) {
+          d[0] = last;
+          let i = 0;
+          const n = d.length;
+          while (true) {
+            let l = (i << 1) + 1, r = l + 1, s = i;
+            if (l < n && d[l].cost < d[s].cost) s = l;
+            if (r < n && d[r].cost < d[s].cost) s = r;
+            if (s === i) break;
+            const tmp = d[i]; d[i] = d[s]; d[s] = tmp;
+            i = s;
+          }
+        }
+        return top;
+      }
+    }
+
+    const isWater = (t) => t === "RIVER" || t === "BRIDGE" || t === "SEA";
+    const isLand = (t) => t === "LAND";
+    const el = (tag, attrs = {}) => {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      return node;
+    };
+
+    // =========================================================================
+    // 3. CORE GENERATOR & 3-TIER VALIDATOR ENGINE (SELF-CONTAINED)
+    // =========================================================================
+    function createEmptyMapData(mapSize, seed) {
+      const cfg = MAP_CONFIGS[mapSize];
+      return {
+        mapSize, seed, cfg,
+        rows: cfg.rows, cols: cfg.cols, cell: cfg.cellSize, pad: 48,
+        terrain: [],
+        ownerGrid: [],
+        provinces: [],
+        edges: [],         // 2-layer: { u, v, engineType, directLand, bridges[], riverCrossings[] }
+        edgeMap: new Map(),// "p01|p02" -> edge
+        landAdj: new Map(),// pid -> Set(pid)
+        anyAdj: new Map(), // pid -> Set(pid)
+        validBridgeSlots: [],
+        bridges: [],
+        validation: null,
+        genTimeMs: 0
+      };
+    }
+
+    function getBalanceGrade(score) {
+      if (score >= 85) return "S";
+      if (score >= 75) return "A";
+      if (score >= 60) return "B";
+      return "C";
+    }
+
+    const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+    function bfsGraph(adjMap, startIds, maxDepth = Infinity) {
+      const dist = new Map();
+      const q = [];
+      for (const s of startIds) {
+        if (!adjMap.has(s)) continue;
+        dist.set(s, 0);
+        q.push(s);
+      }
+      let head = 0;
+      while (head < q.length) {
+        const cur = q[head++];
+        const d = dist.get(cur);
+        if (d >= maxDepth) continue;
+        for (const nxt of adjMap.get(cur) || []) {
+          if (!dist.has(nxt)) {
+            dist.set(nxt, d + 1);
+            q.push(nxt);
+          }
+        }
+      }
+      return dist;
+    }
+
+    // UPDATED v2.4.0 CROSSBOW WEIGHT RULE:
+    // directLand === true -> cost 1
+    // bridge-only OR river-only -> cost 2
+    // Max budget = 2
+    function getCrossbowReachable(m, startId) {
+      const dist = new Map([[startId, 0]]);
+      const pq = new BinaryMinHeap();
+      pq.push({ id: startId, cost: 0 });
+
+      while (pq.size > 0) {
+        const { id, cost } = pq.pop();
+        if (cost > dist.get(id)) continue;
+        if (cost >= 2) continue;
+
+        for (const nxt of m.anyAdj.get(id) || []) {
+          const edge = m.edgeMap.get(pairKey(id, nxt));
+          if (!edge) continue;
+          const w = edge.directLand ? 1 : 2;
+          const nc = cost + w;
+          if (nc <= 2 && nc < (dist.get(nxt) ?? Infinity)) {
+            dist.set(nxt, nc);
+            pq.push({ id: nxt, cost: nc });
+          }
+        }
+      }
+
+      const cost1 = new Set();
+      const cost2 = new Set();
+      for (const [id, d] of dist.entries()) {
+        if (d === 1) cost1.add(id);
+        else if (d === 2) cost2.add(id);
+      }
+      return { dist, cost1, cost2 };
+    }
+
+    // --- TIER 1: TERRAIN & HYDROGRAPHY ---
+    function generateTerrainTier1(m, rng) {
+      const R = m.rows, C = m.cols;
+      const inB = (r, c) => r >= 0 && r < R && c >= 0 && c < C;
+
+      m.terrain = Array.from({ length: R }, () => Array(C).fill("LAND"));
+      const p1 = rng() * 6.28, p2 = rng() * 6.28, p3 = rng() * 6.28;
+      const p4 = rng() * 6.28, p5 = rng() * 6.28, p6 = rng() * 6.28;
+      const sealRows = m.mapSize === 12 ? 5 : 4;
+      const sealCols = m.mapSize === 12 ? 8 : 7;
+
+      for (let r = 0; r < R; r++) {
+        const ny = r / (R - 1);
+        const eastSeaCol = Math.min(C - 2, C - 2.6 - ny * 1.8 + Math.sin(ny * 4.5 + p1) * 1.2 + Math.cos(ny * 8.1 + p2) * 0.45);
+        const westMtnCol = Math.max(1, 1.5 + (1 - ny) * 1.35 + Math.sin(ny * 4.2 + p3) * 0.85);
+        for (let c = 0; c < C; c++) {
+          const nx = c / (C - 1);
+          const southSeaRow = Math.min(R - 2, R - 2.6 - nx * 1.3 + Math.sin(nx * 4.8 + p5) * 1.1 + Math.cos(nx * 8.2 + p6) * 0.45);
+          const northMtnRow = Math.max(1, 1.45 + Math.sin(nx * 4.7 + p4) * 0.85 + (nx < 0.22 ? (0.22 - nx) * 2.5 : 0));
+          const inSeal = (r >= R - sealRows && c >= C - sealCols);
+
+          if (inSeal || c >= eastSeaCol || r >= southSeaRow) m.terrain[r][c] = "SEA";
+          else if (c < westMtnCol || r < northMtnRow) m.terrain[r][c] = "MOUNTAIN";
+          else m.terrain[r][c] = "LAND";
+        }
+      }
+
+      // Carve 4-connected orthogonal rivers guaranteed to flow toward Sea
+      const carveRiver = (sr, sc, biasS, biasE) => {
+        let r = sr, c = sc, steps = 0, lastDir = null;
+        const opp = { E: "W", W: "E", N: "S", S: "N" };
+        while (inB(r, c) && steps++ < (R + C) * 2) {
+          if (m.terrain[r][c] === "SEA") break;
+          m.terrain[r][c] = "RIVER";
+
+          // If adjacent to SEA, stop (river reaches sea)
+          if ([[0, 1], [1, 0], [-1, 0], [0, -1]].some(([dr, dc]) => inB(r + dr, c + dc) && m.terrain[r + dr][c + dc] === "SEA")) {
+            break;
+          }
+
+          const dirs = [
+            { dr: 0, dc: 1, w: biasE, name: "E" },
+            { dr: 1, dc: 0, w: biasS, name: "S" },
+            { dr: -1, dc: 0, w: 0.12, name: "N" },
+            { dr: 0, dc: -1, w: 0.06, name: "W" }
+          ];
+          const valid = [];
+          let totalW = 0;
+          for (const d of dirs) {
+            if (lastDir && d.name === opp[lastDir]) continue;
+            const nr = r + d.dr, nc = c + d.dc;
+            if (!inB(nr, nc) || nr <= 1 || nc <= 1) continue;
+            if (steps > 3 && m.terrain[nr][nc] === "MOUNTAIN") continue;
+            // Avoid creating immediate 2x2 river pool
+            let riverAdj = 0;
+            for (const [ar, ac] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+              if (inB(nr + ar, nc + ac) && m.terrain[nr + ar][nc + ac] === "RIVER") riverAdj++;
+            }
+            if (riverAdj >= 2 && m.terrain[nr][nc] !== "RIVER") continue;
+            const w = d.w * (0.7 + rng() * 0.6);
+            valid.push({ ...d, nr, nc, w });
+            totalW += w;
+          }
+          if (valid.length === 0) break;
+          // If touching existing river after a few steps, join it cleanly
+          const joinExisting = steps > 4 && valid.find(v => m.terrain[v.nr][v.nc] === "RIVER");
+          if (joinExisting) break;
+
+          let pick = rng() * totalW, chosen = valid[0];
+          for (const v of valid) { pick -= v.w; if (pick <= 0) { chosen = v; break; } }
+          r = chosen.nr; c = chosen.nc; lastDir = chosen.name;
+        }
+      };
+
+      // Main river from NW mountains
+      carveRiver(Math.max(2, Math.floor(R * (0.16 + rng() * 0.08))), Math.max(2, Math.floor(C * (0.20 + rng() * 0.08))), 0.60, 0.72);
+      for (let rv = 1; rv < m.cfg.rivers; rv++) {
+        const frac = rv / m.cfg.rivers;
+        const sr = Math.max(2, Math.min(R - 6, Math.floor(R * (0.14 + frac * 0.42 + (rng() - 0.5) * 0.08))));
+        const sc = Math.max(3, Math.min(C - 8, Math.floor(C * (0.22 + frac * 0.28 + (rng() - 0.5) * 0.08))));
+        const goSouth = rv % 2 === 1;
+        carveRiver(sr, sc, goSouth ? 0.82 : 0.42, goSouth ? 0.44 : 0.85);
+      }
+
+      // Clean 2x2 inland river pools, 2x2 diagonal pinches, tiny land islands, and disconnected rivers
+      const isProtected = (r, c) => (r <= 0 || c <= 0 || r >= R - 2 || c >= C - 2);
+      const countLandNbr = (r, c) => {
+        let cnt = 0;
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          if (inB(r + dr, c + dc) && isLand(m.terrain[r + dr][c + dc])) cnt++;
+        }
+        return cnt;
+      };
+      const getOuterSea = () => {
+        const outer = Array.from({ length: R }, () => Array(C).fill(false));
+        const sq = [];
+        for (let r = 0; r < R; r++) {
+          if (m.terrain[r][C - 1] === "SEA" && !outer[r][C - 1]) {
+            outer[r][C - 1] = true;
+            sq.push([r, C - 1]);
+          }
+        }
+        for (let c = 0; c < C; c++) {
+          if (m.terrain[R - 1][c] === "SEA" && !outer[R - 1][c]) {
+            outer[R - 1][c] = true;
+            sq.push([R - 1, c]);
+          }
+        }
+        let sh = 0;
+        while (sh < sq.length) {
+          const [cr, cc] = sq[sh++];
+          for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            const nr = cr + dr, nc = cc + dc;
+            if (inB(nr, nc) && !outer[nr][nc] && m.terrain[nr][nc] === "SEA") {
+              outer[nr][nc] = true;
+              sq.push([nr, nc]);
+            }
+          }
+        }
+        return outer;
+      };
+      const creates2x2RiverAt = (r, c) => {
+        const isR = (t) => t === "RIVER" || t === "BRIDGE";
+        for (let pr = r - 1; pr <= r; pr++) {
+          for (let pc = c - 1; pc <= c; pc++) {
+            if (pr >= 0 && pr < R - 1 && pc >= 0 && pc < C - 1) {
+              if (isR(m.terrain[pr][pc]) && isR(m.terrain[pr][pc + 1]) &&
+                  isR(m.terrain[pr + 1][pc]) && isR(m.terrain[pr + 1][pc + 1])) return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      for (let iter = 0; iter < 12; iter++) {
+        // 1. Remove 2x2 inland river pools
+        for (let r = 1; r < R - 2; r++) {
+          for (let c = 1; c < C - 2; c++) {
+            if (m.terrain[r][c] === "RIVER" && m.terrain[r][c + 1] === "RIVER" &&
+                m.terrain[r + 1][c] === "RIVER" && m.terrain[r + 1][c + 1] === "RIVER") {
+              const corners = [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]];
+              corners.sort((a, b) => countLandNbr(b[0], b[1]) - countLandNbr(a[0], a[1]));
+              const [fr, fc] = corners[0];
+              if (!isProtected(fr, fc)) m.terrain[fr][fc] = "LAND";
+            }
+          }
+        }
+
+        // 2. Eliminate 2x2 diagonal pinches
+        let pinchPass = 0, changed = true;
+        while (changed && pinchPass++ < 30) {
+          changed = false;
+          for (let r = 0; r < R - 1; r++) {
+            for (let c = 0; c < C - 1; c++) {
+              const t00 = m.terrain[r][c], t01 = m.terrain[r][c + 1];
+              const t10 = m.terrain[r + 1][c], t11 = m.terrain[r + 1][c + 1];
+              const w00 = isWater(t00), w01 = isWater(t01), w10 = isWater(t10), w11 = isWater(t11);
+              const l00 = isLand(t00),  l01 = isLand(t01),  l10 = isLand(t10),  l11 = isLand(t11);
+              if (w00 && w11 && l01 && l10) {
+                if (!isProtected(r, c) && t00 === "RIVER") m.terrain[r][c] = "LAND";
+                else if (!isProtected(r + 1, c + 1) && t11 === "RIVER") m.terrain[r + 1][c + 1] = "LAND";
+                else m.terrain[r][c + 1] = (t00 === "SEA" || t11 === "SEA") ? "SEA" : "RIVER";
+                changed = true;
+              } else if (l00 && l11 && w01 && w10) {
+                if (!isProtected(r, c + 1) && t01 === "RIVER") m.terrain[r][c + 1] = "LAND";
+                else if (!isProtected(r + 1, c) && t10 === "RIVER") m.terrain[r + 1][c] = "LAND";
+                else m.terrain[r + 1][c + 1] = (t01 === "SEA" || t10 === "SEA") ? "SEA" : "RIVER";
+                changed = true;
+              }
+            }
+          }
+        }
+
+        // 3. Remove tiny land islands (< 3 tiles) without creating inland SEA lakes
+        const outerSea = getOuterSea();
+        const visL = Array.from({ length: R }, () => Array(C).fill(false));
+        for (let r = 0; r < R; r++) {
+          for (let c = 0; c < C; c++) {
+            if (isLand(m.terrain[r][c]) && !visL[r][c]) {
+              const comp = [];
+              const q = [[r, c]];
+              visL[r][c] = true;
+              let qh = 0;
+              while (qh < q.length) {
+                const [cr, cc] = q[qh++];
+                comp.push([cr, cc]);
+                for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                  const nr = cr + dr, nc = cc + dc;
+                  if (inB(nr, nc) && isLand(m.terrain[nr][nc]) && !visL[nr][nc]) {
+                    visL[nr][nc] = true;
+                    q.push([nr, nc]);
+                  }
+                }
+              }
+              if (comp.length < 3) {
+                const touchesOuterSea = comp.some(([cr, cc]) =>
+                  [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dr, dc]) =>
+                    inB(cr + dr, cc + dc) && outerSea[cr + dr][cc + dc]
+                  )
+                );
+                if (touchesOuterSea) {
+                  for (const [cr, cc] of comp) {
+                    m.terrain[cr][cc] = "SEA";
+                    outerSea[cr][cc] = true;
+                  }
+                } else {
+                  const touchesRiver = comp.some(([cr, cc]) =>
+                    [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dr, dc]) =>
+                      inB(cr + dr, cc + dc) && (m.terrain[cr + dr][cc + dc] === "RIVER" || m.terrain[cr + dr][cc + dc] === "BRIDGE")
+                    )
+                  );
+                  if (!touchesRiver) {
+                    for (const [cr, cc] of comp) m.terrain[cr][cc] = "MOUNTAIN";
+                  } else {
+                    for (const [cr, cc] of comp) {
+                      m.terrain[cr][cc] = "RIVER";
+                      if (creates2x2RiverAt(cr, cc)) {
+                        m.terrain[cr][cc] = "MOUNTAIN";
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // 4. Reverse BFS from outer-edge SEA only: any RIVER tile not connected to outer SEA becomes LAND
+        const seaReach = getOuterSea();
+        const sq = [];
+        for (let r = 0; r < R; r++) {
+          for (let c = 0; c < C; c++) {
+            if (seaReach[r][c]) sq.push([r, c]);
+          }
+        }
+        let sh = 0;
+        while (sh < sq.length) {
+          const [cr, cc] = sq[sh++];
+          for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            const nr = cr + dr, nc = cc + dc;
+            if (inB(nr, nc) && !seaReach[nr][nc] && (m.terrain[nr][nc] === "RIVER" || m.terrain[nr][nc] === "BRIDGE")) {
+              seaReach[nr][nc] = true;
+              sq.push([nr, nc]);
+            }
+          }
+        }
+        let fixedRiver = false;
+        for (let r = 0; r < R; r++) {
+          for (let c = 0; c < C; c++) {
+            if ((m.terrain[r][c] === "RIVER" || m.terrain[r][c] === "BRIDGE") && !seaReach[r][c]) {
+              m.terrain[r][c] = "LAND";
+              fixedRiver = true;
+            }
+          }
+        }
+        if (!fixedRiver && count2x2Pinches(m) === 0 && count2x2RiverPools(m) === 0) break;
+      }
+
+      return validateTier1(m).pass;
+    }
+
+    function countEdgeLand(m) {
+      let cnt = 0;
+      const R = m.rows, C = m.cols;
+      for (let r = 0; r < R; r++) {
+        if (isLand(m.terrain[r][0])) cnt++;
+        if (isLand(m.terrain[r][C - 1])) cnt++;
+      }
+      for (let c = 1; c < C - 1; c++) {
+        if (isLand(m.terrain[0][c])) cnt++;
+        if (isLand(m.terrain[R - 1][c])) cnt++;
+      }
+      return cnt;
+    }
+
+    function count2x2Pinches(m) {
+      let cnt = 0;
+      for (let r = 0; r < m.rows - 1; r++) {
+        for (let c = 0; c < m.cols - 1; c++) {
+          const w00 = isWater(m.terrain[r][c]), w01 = isWater(m.terrain[r][c + 1]);
+          const w10 = isWater(m.terrain[r + 1][c]), w11 = isWater(m.terrain[r + 1][c + 1]);
+          const l00 = isLand(m.terrain[r][c]),  l01 = isLand(m.terrain[r][c + 1]);
+          const l10 = isLand(m.terrain[r + 1][c]), l11 = isLand(m.terrain[r + 1][c + 1]);
+          if ((w00 && w11 && l01 && l10) || (l00 && l11 && w01 && w10)) cnt++;
+        }
+      }
+      return cnt;
+    }
+
+    function count2x2RiverPools(m) {
+      let cnt = 0;
+      for (let r = 0; r < m.rows - 1; r++) {
+        for (let c = 0; c < m.cols - 1; c++) {
+          const isR = (t) => t === "RIVER" || t === "BRIDGE";
+          if (isR(m.terrain[r][c]) && isR(m.terrain[r][c + 1]) &&
+              isR(m.terrain[r + 1][c]) && isR(m.terrain[r + 1][c + 1])) cnt++;
+        }
+      }
+      return cnt;
+    }
+
+    function checkRiverToSea(m) {
+      const R = m.rows, C = m.cols;
+      const inB = (r, c) => r >= 0 && r < R && c >= 0 && c < C;
+      const reach = Array.from({ length: R }, () => Array(C).fill(false));
+      const seaQ = [];
+      for (let r = 0; r < R; r++) {
+        if (m.terrain[r][C - 1] === "SEA" && !reach[r][C - 1]) {
+          reach[r][C - 1] = true;
+          seaQ.push([r, C - 1]);
+        }
+      }
+      for (let c = 0; c < C; c++) {
+        if (m.terrain[R - 1][c] === "SEA" && !reach[R - 1][c]) {
+          reach[R - 1][c] = true;
+          seaQ.push([R - 1, c]);
+        }
+      }
+      let h = 0;
+      while (h < seaQ.length) {
+        const [cr, cc] = seaQ[h++];
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nr = cr + dr, nc = cc + dc;
+          if (inB(nr, nc) && !reach[nr][nc] && m.terrain[nr][nc] === "SEA") {
+            reach[nr][nc] = true;
+            seaQ.push([nr, nc]);
+          }
+        }
+      }
+
+      let totalRiver = 0, reachedRiver = 0, inlandSea = 0;
+      const riverQ = [];
+      for (let r = 0; r < R; r++) {
+        for (let c = 0; c < C; c++) {
+          if (m.terrain[r][c] === "SEA") {
+            if (reach[r][c]) riverQ.push([r, c]);
+            else inlandSea++;
+          } else if (m.terrain[r][c] === "RIVER" || m.terrain[r][c] === "BRIDGE") {
+            totalRiver++;
+          }
+        }
+      }
+      h = 0;
+      while (h < riverQ.length) {
+        const [cr, cc] = riverQ[h++];
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nr = cr + dr, nc = cc + dc;
+          if (inB(nr, nc) && !reach[nr][nc] && (m.terrain[nr][nc] === "RIVER" || m.terrain[nr][nc] === "BRIDGE")) {
+            reach[nr][nc] = true;
+            reachedRiver++;
+            riverQ.push([nr, nc]);
+          }
+        }
+      }
+      return { totalRiver, reachedRiver, inlandSea, ok: totalRiver > 0 && reachedRiver === totalRiver && inlandSea === 0 };
+    }
+
+    function validateTier1(m) {
+      const edgeLand = countEdgeLand(m);
+      const pinches = count2x2Pinches(m);
+      const pools = count2x2RiverPools(m);
+      const hydro = checkRiverToSea(m);
+      const pass = edgeLand === 0 && pinches === 0 && pools === 0 && hydro.ok;
+      return { pass, edgeLand, pinches, pools, hydro };
+    }
+
+    // --- TIER 2: POLYOMINO PARTITIONING (BinaryMinHeap) & AUTO-BRIDGE ---
+    function canRemoveCell(m, idx, remR, remC) {
+      const R = m.rows, C = m.cols;
+      const cells = [];
+      for (let r = 0; r < R; r++) {
+        for (let c = 0; c < C; c++) {
+          if (m.ownerGrid[r][c] === idx && !(r === remR && c === remC)) cells.push([r, c]);
+        }
+      }
+      if (cells.length < 3) return false;
+      const set = new Set(cells.map(([r, c]) => r * C + c));
+      const vis = new Set([cells[0][0] * C + cells[0][1]]);
+      const q = [cells[0]];
+      let h = 0;
+      while (h < q.length) {
+        const [cr, cc] = q[h++];
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nr = cr + dr, nc = cc + dc;
+          const k = nr * C + nc;
+          if (nr >= 0 && nr < R && nc >= 0 && nc < C && set.has(k) && !vis.has(k)) {
+            vis.add(k);
+            q.push([nr, nc]);
+          }
+        }
+      }
+      return vis.size === cells.length;
+    }
+
+    function partitionProvincesTier2(m, rng) {
+      const R = m.rows, C = m.cols;
+      const inB = (r, c) => r >= 0 && r < R && c >= 0 && c < C;
+      const target = m.cfg.targetProvinces;
+
+      // Reset any existing bridges back to river before partitioning
+      for (let r = 0; r < R; r++) {
+        for (let c = 0; c < C; c++) {
+          if (m.terrain[r][c] === "BRIDGE") m.terrain[r][c] = "RIVER";
+        }
+      }
+
+      // Find land basins
+      const vis = Array.from({ length: R }, () => Array(C).fill(false));
+      const basins = [];
+      for (let r = 0; r < R; r++) {
+        for (let c = 0; c < C; c++) {
+          if (isLand(m.terrain[r][c]) && !vis[r][c]) {
+            const cells = [];
+            const q = [[r, c]];
+            vis[r][c] = true;
+            let h = 0;
+            while (h < q.length) {
+              const [cr, cc] = q[h++];
+              cells.push([cr, cc]);
+              for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                const nr = cr + dr, nc = cc + dc;
+                if (inB(nr, nc) && isLand(m.terrain[nr][nc]) && !vis[nr][nc]) {
+                  vis[nr][nc] = true;
+                  q.push([nr, nc]);
+                }
+              }
+            }
+            basins.push(cells);
+          }
+        }
+      }
+
+      const maxPossible = basins.reduce((s, b) => s + Math.floor(b.length / 3), 0);
+      if (maxPossible < target) return false;
+
+      const totalLand = basins.reduce((s, b) => s + b.length, 0);
+      const quotas = basins.map(b => Math.max(1, Math.min(Math.floor(b.length / 3), Math.round((b.length / totalLand) * target))));
+      let sumQ = quotas.reduce((a, b) => a + b, 0);
+      while (sumQ < target) {
+        let bestI = -1, bestR = -1;
+        for (let i = 0; i < basins.length; i++) {
+          if (quotas[i] < Math.floor(basins[i].length / 3)) {
+            const ratio = basins[i].length / (quotas[i] + 1);
+            if (ratio > bestR) { bestR = ratio; bestI = i; }
+          }
+        }
+        if (bestI === -1) return false;
+        quotas[bestI]++; sumQ++;
+      }
+      while (sumQ > target) {
+        let bestI = -1, worstR = Infinity;
+        for (let i = 0; i < basins.length; i++) {
+          if (quotas[i] > 1) {
+            const ratio = basins[i].length / quotas[i];
+            if (ratio < worstR) { worstR = ratio; bestI = i; }
+          }
+        }
+        if (bestI === -1) return false;
+        quotas[bestI]--; sumQ--;
+      }
+
+      m.ownerGrid = Array.from({ length: R }, () => Array(C).fill(-1));
+      const seeds = [];
+      let pIdx = 0;
+
+      for (let b = 0; b < basins.length; b++) {
+        const cells = basins[b], k = quotas[b];
+        const chosen = [cells[Math.floor(rng() * cells.length)]];
+        const minD2 = new Float64Array(cells.length).fill(Infinity);
+        for (let s = 1; s < k; s++) {
+          const [lr, lc] = chosen[chosen.length - 1];
+          let bestCell = cells[0], bestScore = -1;
+          for (let ci = 0; ci < cells.length; ci++) {
+            const [r, c] = cells[ci];
+            const d = (r - lr) * (r - lr) + (c - lc) * (c - lc);
+            if (d < minD2[ci]) minD2[ci] = d;
+            const score = minD2[ci] * (0.85 + rng() * 0.3);
+            if (score > bestScore) { bestScore = score; bestCell = [r, c]; }
+          }
+          chosen.push(bestCell);
+        }
+        for (const [sr, sc] of chosen) {
+          m.ownerGrid[sr][sc] = pIdx;
+          seeds.push({ idx: pIdx, r: sr, c: sc, size: 1 });
+          pIdx++;
+        }
+      }
+
+      // BinaryMinHeap + Float32Array bestCost with lazy deletion (prevents cell lock contention)
+      const heap = new BinaryMinHeap();
+      const bestCost = new Float32Array(R * C).fill(Infinity);
+      const pushNbrs = (r, c, idx) => {
+        const ps = seeds[idx];
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (!inB(nr, nc) || !isLand(m.terrain[nr][nc]) || m.ownerGrid[nr][nc] !== -1) continue;
+          const flat = nr * C + nc;
+          const dist = Math.hypot(nr - ps.r, nc - ps.c);
+          const cost = Math.fround(ps.size * 0.72 + dist * 0.9 + rng() * 0.55);
+          if (cost < bestCost[flat]) {
+            bestCost[flat] = cost;
+            heap.push({ r: nr, c: nc, idx, cost });
+          }
+        }
+      };
+
+      for (const ps of seeds) pushNbrs(ps.r, ps.c, ps.idx);
+
+      while (heap.size > 0) {
+        const item = heap.pop();
+        if (m.ownerGrid[item.r][item.c] !== -1 || item.cost > bestCost[item.r * C + item.c]) continue;
+        m.ownerGrid[item.r][item.c] = item.idx;
+        seeds[item.idx].size++;
+        pushNbrs(item.r, item.c, item.idx);
+      }
+
+      // Rebalance any province < 3 cells
+      for (let pass = 0; pass < 6; pass++) {
+        let anySmall = false;
+        for (let i = 0; i < seeds.length; i++) {
+          if (seeds[i].size >= 3) continue;
+          anySmall = true;
+          for (let r = 0; r < R && seeds[i].size < 3; r++) {
+            for (let c = 0; c < C && seeds[i].size < 3; c++) {
+              if (m.ownerGrid[r][c] !== i) continue;
+              for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                const nr = r + dr, nc = c + dc;
+                if (!inB(nr, nc)) continue;
+                const donor = m.ownerGrid[nr][nc];
+                if (donor >= 0 && donor !== i && seeds[donor].size >= 4 && canRemoveCell(m, donor, nr, nc)) {
+                  m.ownerGrid[nr][nc] = i;
+                  seeds[i].size++;
+                  seeds[donor].size--;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (!anySmall) break;
+      }
+
+      if (seeds.some(s => s.size < 3)) return false;
+
+      m.provinces = seeds.map((s, idx) => ({
+        idx,
+        id: `p${String(idx + 1).padStart(2, "0")}`,
+        name: `Tỉnh ${idx + 1}`,
+        cells: [],
+        sc: "none",
+        owner: null,
+        homeFaction: null,
+        relicClaimed: null,
+        pole: { r: 0, c: 0, x: 0, y: 0 },
+        loops: []
+      }));
+
+      rebuildGeometryAndGraph(m, true, rng);
+      return validateTier2(m).pass;
+    }
+
+    function rebuildGeometryAndGraph(m, autoBridge = false, rng = null) {
+      const R = m.rows, C = m.cols;
+      const inB = (r, c) => r >= 0 && r < R && c >= 0 && c < C;
+
+      for (const p of m.provinces) p.cells = [];
+      for (let r = 0; r < R; r++) {
+        for (let c = 0; c < C; c++) {
+          const idx = m.ownerGrid[r][c];
+          if (idx >= 0 && m.provinces[idx]) m.provinces[idx].cells.push([r, c]);
+        }
+      }
+      for (const p of m.provinces) {
+        if (p.cells.length === 0) continue;
+        p.pole = computeVisualPole(m, p.cells, p.idx);
+        p.loops = traceCellLoops(p.cells, (r, c) => inB(r, c) && m.ownerGrid[r][c] === p.idx);
+      }
+
+      const computeTwoLayerGraph = () => {
+        m.landAdj = new Map();
+        m.anyAdj = new Map();
+        m.edgeMap = new Map();
+        m.bridges = [];
+        m.validBridgeSlots = [];
+        for (const p of m.provinces) {
+          m.landAdj.set(p.id, new Set());
+          m.anyAdj.set(p.id, new Set());
+        }
+
+        const getOrCreateEdge = (id1, id2) => {
+          const u = id1 < id2 ? id1 : id2;
+          const v = id1 < id2 ? id2 : id1;
+          const pk = `${u}|${v}`;
+          let e = m.edgeMap.get(pk);
+          if (!e) {
+            e = { u, v, engineType: "river", directLand: false, bridges: [], riverCrossings: [] };
+            m.edgeMap.set(pk, e);
+          }
+          return e;
+        };
+
+        // 1. Direct Land contacts
+        for (let r = 0; r < R; r++) {
+          for (let c = 0; c < C; c++) {
+            const i1 = m.ownerGrid[r][c];
+            if (i1 < 0) continue;
+            const id1 = m.provinces[i1].id;
+            for (const [dr, dc] of [[0, 1], [1, 0]]) {
+              const nr = r + dr, nc = c + dc;
+              if (inB(nr, nc) && m.ownerGrid[nr][nc] >= 0 && m.ownerGrid[nr][nc] !== i1) {
+                const id2 = m.provinces[m.ownerGrid[nr][nc]].id;
+                const e = getOrCreateEdge(id1, id2);
+                e.directLand = true;
+                e.engineType = "land";
+              }
+            }
+          }
+        }
+
+        // 2. River & Bridge crossings
+        let bIdx = 1;
+        for (let r = 0; r < R; r++) {
+          for (let c = 0; c < C; c++) {
+            const t = m.terrain[r][c];
+            if (t !== "RIVER" && t !== "BRIDGE") continue;
+            const isB = t === "BRIDGE";
+
+            const checks = [];
+            if (inB(r, c - 1) && inB(r, c + 1) && m.ownerGrid[r][c - 1] >= 0 && m.ownerGrid[r][c + 1] >= 0 && m.ownerGrid[r][c - 1] !== m.ownerGrid[r][c + 1]) {
+              checks.push({ a: [r, c - 1], b: [r, c + 1], orient: "horizontal" });
+            }
+            if (inB(r - 1, c) && inB(r + 1, c) && m.ownerGrid[r - 1][c] >= 0 && m.ownerGrid[r + 1][c] >= 0 && m.ownerGrid[r - 1][c] !== m.ownerGrid[r + 1][c]) {
+              checks.push({ a: [r - 1, c], b: [r + 1, c], orient: "vertical" });
+            }
+
+            for (const ch of checks) {
+              const id1 = m.provinces[m.ownerGrid[ch.a[0]][ch.a[1]]].id;
+              const id2 = m.provinces[m.ownerGrid[ch.b[0]][ch.b[1]]].id;
+              const e = getOrCreateEdge(id1, id2);
+
+              m.validBridgeSlots.push({ row: r, col: c, orient: ch.orient, from: id1, to: id2, active: isB });
+              if (isB) {
+                e.bridges.push({ r, c, orient: ch.orient });
+                e.engineType = "land";
+                m.bridges.push({ id: `b${String(bIdx++).padStart(2, "0")}`, row: r, col: c, orientation: ch.orient, from: id1, to: id2 });
+              } else {
+                e.riverCrossings.push({ r, c, orient: ch.orient });
+              }
+            }
+          }
+        }
+
+        m.edges = [...m.edgeMap.values()];
+        for (const e of m.edges) {
+          m.anyAdj.get(e.u).add(e.v);
+          m.anyAdj.get(e.v).add(e.u);
+          if (e.engineType === "land") {
+            m.landAdj.get(e.u).add(e.v);
+            m.landAdj.get(e.v).add(e.u);
+          }
+        }
+      };
+
+      computeTwoLayerGraph();
+      m._threatCache = new Map();
+
+      if (autoBridge && m.provinces.length > 0) {
+        const placed = [];
+        const farEnough = (r, c, d) => placed.every(([pr, pc]) => Math.hypot(r - pr, c - pc) >= d);
+
+        // Phase A: Connect all disconnected components
+        for (let guard = 0; guard < 40; guard++) {
+          const comp = bfsGraph(m.landAdj, [m.provinces[0].id]);
+          if (comp.size === m.provinces.length) break;
+          const cands = m.validBridgeSlots.filter(s => !s.active && (comp.has(s.from) !== comp.has(s.to)));
+          if (cands.length === 0) break;
+          const pick = cands[Math.floor((rng ? rng() : 0.5) * cands.length)];
+          m.terrain[pick.row][pick.col] = "BRIDGE";
+          placed.push([pick.row, pick.col]);
+          computeTwoLayerGraph();
+        }
+
+        // Phase B: Add strategic redundant bridges so no basin is bottlenecked by 1 bridge
+        const targetB = m.mapSize === 5 ? 7 : (m.mapSize === 7 ? 10 : 16);
+        const shuffled = [...m.validBridgeSlots].sort(() => (rng ? rng() - 0.5 : 0));
+        for (const s of shuffled) {
+          if (m.bridges.length >= targetB) break;
+          if (s.active || m.landAdj.get(s.from).has(s.to)) continue;
+          if (!farEnough(s.row, s.col, 3.6)) continue;
+          m.terrain[s.row][s.col] = "BRIDGE";
+          placed.push([s.row, s.col]);
+          computeTwoLayerGraph();
+        }
+      }
+      m._threatCache = new Map();
+    }
+
+    function validateTier2(m) {
+      const target = m.cfg.targetProvinces;
+      const count = m.provinces.length;
+      const minCells = count > 0 ? Math.min(...m.provinces.map(p => p.cells.length)) : 0;
+      const reach = count > 0 ? bfsGraph(m.landAdj, [m.provinces[0].id]).size : 0;
+      const pass = count === target && minCells >= 3 && reach === count;
+      return { pass, count, target, minCells, reach };
+    }
+
+    // --- TIER 3: FACTIONS, CAPITAL SAFETY (Tầm 2), NEUTRAL SC BUFFER & BALANCE ---
+    function getCapitalThreatZone(m, capId) {
+      if (m._threatCache && m._threatCache.has(capId)) return m._threatCache.get(capId);
+      const landD = bfsGraph(m.landAdj, [capId], 2);
+      const cb = getCrossbowReachable(m, capId);
+      const zone = new Set();
+      for (const [id, d] of landD.entries()) if (d >= 1 && d <= 2) zone.add(id);
+      for (const id of cb.cost1) zone.add(id);
+      for (const id of cb.cost2) zone.add(id);
+      if (m._threatCache) m._threatCache.set(capId, zone);
+      return zone;
+    }
+
+    function assignFactionsAndSCsTier3(m, rng) {
+      const cfg = m.cfg;
+      const activeWarlords = WARLORDS.slice(0, cfg.players);
+      const provById = Object.fromEntries(m.provinces.map(p => [p.id, p]));
+
+      for (const p of m.provinces) {
+        p.sc = "none"; p.owner = null; p.homeFaction = null; p.relicClaimed = null;
+      }
+
+      const claimed = new Set();
+      const homeClusters = []; // { wl, capId, ids: [cap, h1, h2] }
+
+      // Precompute capital threat zones via m._threatCache
+      const getThreat = (id) => getCapitalThreatZone(m, id);
+
+      const maxCapDeg = cfg.players === 12 ? 6 : 5;
+
+      for (let i = 0; i < activeWarlords.length; i++) {
+        const wl = activeWarlords[i];
+        const existingCapIds = homeClusters.map(c => c.capId);
+        const distFromCaps = existingCapIds.length > 0 ? bfsGraph(m.landAdj, existingCapIds) : null;
+
+        let bestCluster = null, bestScore = -Infinity;
+
+        for (const cap of m.provinces) {
+          if (claimed.has(cap.id)) continue;
+          const capDeg = m.landAdj.get(cap.id).size;
+          if (capDeg < 3 || capDeg > maxCapDeg) continue;
+
+          // Capital A must not threaten any existing home province of B
+          const capThreat = getThreat(cap.id);
+          let safe = true;
+          for (const hc of homeClusters) {
+            if (hc.ids.some(hid => capThreat.has(hid))) { safe = false; break; }
+            if (getThreat(hc.capId).has(cap.id)) { safe = false; break; }
+          }
+          if (!safe) continue;
+
+          // Find valid home neighbors not claimed, not in any existing capital's threat zone,
+          // and strictly connected to Capital via directLand (not cut by a river/bridge)
+          const validNbrs = [...m.landAdj.get(cap.id)].filter(nid => {
+            if (claimed.has(nid)) return false;
+            const e = m.edgeMap.get(pairKey(cap.id, nid));
+            if (!e || !e.directLand) return false;
+            for (const hc of homeClusters) {
+              if (getThreat(hc.capId).has(nid)) return false;
+            }
+            return true;
+          });
+          if (validNbrs.length < 2) continue;
+
+          // Pick 2 neighbors that keep the cluster compact (especially helpful for Map 12 SC buffer)
+          validNbrs.sort((a, b) => {
+            const aShared = [...m.landAdj.get(a)].filter(x => validNbrs.includes(x)).length;
+            const bShared = [...m.landAdj.get(b)].filter(x => validNbrs.includes(x)).length;
+            if (bShared !== aShared) return bShared - aShared;
+            return m.landAdj.get(a).size - m.landAdj.get(b).size;
+          });
+
+          const h1 = validNbrs[0], h2 = validNbrs[1];
+          const spread = distFromCaps ? (distFromCaps.get(cap.id) ?? 0) : (4 + rng() * 3);
+          const score = spread * 3.8 + (capDeg === 4 ? 1.2 : 0) + rng() * 1.4;
+          if (score > bestScore) {
+            bestScore = score;
+            bestCluster = [cap.id, h1, h2];
+          }
+        }
+
+        if (!bestCluster) return false;
+        const [capId, h1Id, h2Id] = bestCluster;
+        provById[capId].sc = "capital"; provById[capId].owner = wl.id; provById[capId].homeFaction = wl.id; provById[capId].relicClaimed = true;
+        provById[h1Id].sc = "home";     provById[h1Id].owner = wl.id;  provById[h1Id].homeFaction = wl.id;  provById[h1Id].relicClaimed = true;
+        provById[h2Id].sc = "home";     provById[h2Id].owner = wl.id;  provById[h2Id].homeFaction = wl.id;  provById[h2Id].relicClaimed = true;
+        homeClusters.push({ wl, capId, ids: bestCluster });
+        for (const id of bestCluster) claimed.add(id);
+      }
+
+      // Filter neutral SC candidates strictly excluding landDist === 1 from ANY home province of ANY faction
+      const allHomeIds = homeClusters.flatMap(c => c.ids);
+      const bufferSet = new Set(allHomeIds);
+      for (const hid of allHomeIds) {
+        for (const nid of m.landAdj.get(hid)) bufferSet.add(nid);
+      }
+
+      const candidates = m.provinces.filter(p => !bufferSet.has(p.id));
+      if (candidates.length < cfg.targetNeutralSC) return false;
+
+      // Precompute BFS from each faction's 3 home provinces
+      const fDists = homeClusters.map(hc => bfsGraph(m.landAdj, hc.ids));
+      const sc2Count = new Array(cfg.players).fill(0);
+      const voroCount = new Array(cfg.players).fill(0);
+      const chosenSCs = [];
+      const chosenSet = new Set();
+
+      // Determine Voronoi owner(s) for each candidate
+      const candVoro = new Map();
+      for (const p of candidates) {
+        let minD = Infinity, owners = [];
+        for (let f = 0; f < cfg.players; f++) {
+          const d = fDists[f].get(p.id) ?? 99;
+          if (d < minD) { minD = d; owners = [f]; }
+          else if (d === minD) owners.push(f);
+        }
+        candVoro.set(p.id, owners);
+      }
+
+      // Greedy MRV placement to guarantee min(SC2) >= 1, max(SC2)-min(SC2) <= 1, min(Voro) >= 1
+      for (let k = 0; k < cfg.targetNeutralSC; k++) {
+        const minSC2 = Math.min(...sc2Count);
+        const maxSC2 = Math.max(...sc2Count);
+        let bestP = null, bestScore = -Infinity;
+
+        for (const p of candidates) {
+          if (chosenSet.has(p.id)) continue;
+
+          // Check if picking p would violate maxSC2 - minSC2 <= 1 when all factions already have >= 1
+          let sc2Gain = 0, violatesSpread = false, helpsZeroSC2 = 0, helpsZeroVoro = 0;
+          for (let f = 0; f < cfg.players; f++) {
+            const d = fDists[f].get(p.id) ?? 99;
+            if (d === 2) {
+              sc2Gain++;
+              if (sc2Count[f] === 0) helpsZeroSC2 += 25;
+              else if (sc2Count[f] === minSC2) helpsZeroSC2 += 8;
+              else if (sc2Count[f] > minSC2) violatesSpread = true;
+            }
+          }
+          const vOwners = candVoro.get(p.id) || [];
+          for (const f of vOwners) {
+            if (voroCount[f] === 0) helpsZeroVoro += 18;
+            else if (voroCount[f] === 1) helpsZeroVoro += 3;
+          }
+
+          let minSpace = 10;
+          for (const cp of chosenSCs) {
+            const d = Math.hypot(p.pole.r - cp.pole.r, p.pole.c - cp.pole.c);
+            if (d < minSpace) minSpace = d;
+          }
+
+          const score = helpsZeroSC2 + helpsZeroVoro + (violatesSpread ? -22 : 0) +
+                        Math.min(minSpace, 7) * 1.4 + (sc2Gain >= 2 ? 2.5 : 0) + rng() * 0.6;
+          if (score > bestScore) { bestScore = score; bestP = p; }
+        }
+
+        if (!bestP) return false;
+        bestP.sc = "neutral";
+        bestP.relicClaimed = false;
+        chosenSCs.push(bestP);
+        chosenSet.add(bestP.id);
+        for (let f = 0; f < cfg.players; f++) {
+          if ((fDists[f].get(bestP.id) ?? 99) === 2) sc2Count[f]++;
+        }
+        for (const f of candVoro.get(bestP.id) || []) voroCount[f]++;
+      }
+
+      // Assign historical names
+      const usedNames = new Set();
+      for (const p of m.provinces) {
+        if (p.sc === "capital" && p.homeFaction) {
+          p.name = WARLORD_MAP[p.homeFaction].domain;
+          usedNames.add(p.name);
+        }
+      }
+      const pool = HISTORICAL_NAMES.filter(n => !usedNames.has(n));
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      let ni = 0;
+      for (const p of m.provinces) {
+        if (p.sc !== "capital") p.name = pool[ni++] || `Châu ${p.id.toUpperCase()}`;
+      }
+
+      const t3 = validateTier3(m);
+      m._lastTier3 = t3;
+      return t3.pass;
+    }
+
+    function validateTier3(m) {
+      const cfg = m.cfg;
+      const activeWarlords = WARLORDS.slice(0, cfg.players);
+      const neutralSCs = m.provinces.filter(p => p.sc === "neutral");
+      const neutralIds = neutralSCs.map(p => p.id);
+
+      // 1. Check N home clusters of 3 connected provinces
+      let clustersOk = 0;
+      const clusters = [];
+      for (const wl of activeWarlords) {
+        const homeProvs = m.provinces.filter(p => p.homeFaction === wl.id);
+        const cap = homeProvs.find(p => p.sc === "capital");
+        const ids = homeProvs.map(p => p.id);
+        let ok = ids.length === 3 && Boolean(cap);
+        if (ok) {
+          const set = new Set(ids);
+          const vis = new Set([cap.id]);
+          const q = [cap.id];
+          while (q.length) {
+            const cur = q.shift();
+            for (const nxt of m.landAdj.get(cur) || []) {
+              if (set.has(nxt) && !vis.has(nxt) && m.edgeMap.get(pairKey(cur, nxt))?.directLand === true) {
+                vis.add(nxt); q.push(nxt);
+              }
+            }
+          }
+          ok = vis.size === 3;
+        }
+        if (ok) clustersOk++;
+        clusters.push({ wl, cap, ids });
+      }
+
+      // 2. Capital Opening Safety (Tầm 2: land <= 2 OR crossbowCost <= 2)
+      const capViolations = new Set();
+      const allThreatCells = new Set();
+      for (const cA of clusters) {
+        if (!cA.cap) continue;
+        const zone = getCapitalThreatZone(m, cA.cap.id);
+        for (const zid of zone) allThreatCells.add(zid);
+        for (const cB of clusters) {
+          if (cB.wl.id === cA.wl.id) continue;
+          for (const hid of cB.ids) {
+            if (zone.has(hid)) {
+              capViolations.add(cA.cap.id);
+              capViolations.add(hid);
+            }
+          }
+        }
+      }
+
+      // 3. Neutral SC Buffer (land >= 2 from ALL 3 home provinces of ALL factions)
+      const allHomeIds = clusters.flatMap(c => c.ids);
+      const scBufferZone = new Set();
+      for (const hid of allHomeIds) {
+        for (const nid of m.landAdj.get(hid) || []) {
+          if (!allHomeIds.includes(nid)) scBufferZone.add(nid);
+        }
+      }
+      const sc1Violations = new Set();
+      for (const nId of neutralIds) {
+        if (scBufferZone.has(nId)) sc1Violations.add(nId);
+      }
+
+      // 4. Per-faction balance metrics
+      const fDists = clusters.map(c => bfsGraph(m.landAdj, c.ids));
+      const voroCounts = new Array(cfg.players).fill(0);
+      for (const nId of neutralIds) {
+        let minD = Infinity, owners = [];
+        for (let f = 0; f < cfg.players; f++) {
+          const d = fDists[f].get(nId) ?? 99;
+          if (d < minD) { minD = d; owners = [f]; }
+          else if (d === minD) owners.push(f);
+        }
+        for (const f of owners) voroCounts[f]++;
+      }
+
+      const factionStats = clusters.map((c, f) => {
+        const dMap = fDists[f];
+        const capDeg = c.cap ? (m.landAdj.get(c.cap.id)?.size || 0) : 0;
+        let sc1 = 0, sc2 = 0, sumD = 0, cntD = 0;
+        for (const nId of neutralIds) {
+          const d = dMap.get(nId);
+          if (d === undefined) continue;
+          if (d === 1) sc1++;
+          if (d === 2) sc2++;
+          sumD += d; cntD++;
+        }
+        let nearestEnemy = 99;
+        for (let g = 0; g < cfg.players; g++) {
+          if (g === f) continue;
+          for (const hid of clusters[g].ids) {
+            const d = dMap.get(hid) ?? 99;
+            if (d < nearestEnemy) nearestEnemy = d;
+          }
+        }
+        return {
+          wl: c.wl, capDeg, sc1, sc2,
+          avgBfs: cntD > 0 ? sumD / cntD : 99,
+          voro: voroCounts[f],
+          nearestEnemy
+        };
+      });
+
+      const minSC2 = Math.min(...factionStats.map(s => s.sc2));
+      const maxSC2 = Math.max(...factionStats.map(s => s.sc2));
+      const sc2Spread = maxSC2 - minSC2;
+      const minVoro = Math.min(...factionStats.map(s => s.voro));
+      const maxCapDeg = cfg.players === 12 ? 6 : 5;
+      const capDegViolations = factionStats.filter(s => s.capDeg < 3 || s.capDeg > maxCapDeg).length;
+
+      // 5. Tarjan Bridge-Finding O(V + E): removing any single bridge must not separate any of the 3xN home provinces
+      // from its own capital or isolate any home province / faction behind a single bridge.
+      const homeSet = new Set(allHomeIds);
+      const visComp = new Set();
+      const compList = [];
+      for (const p of m.provinces) {
+        if (visComp.has(p.id)) continue;
+        const nodes = [];
+        const q = [p.id];
+        visComp.add(p.id);
+        let h = 0;
+        while (h < q.length) {
+          const cur = q[h++];
+          nodes.push(cur);
+          for (const nxt of m.landAdj.get(cur) || []) {
+            if (!visComp.has(nxt)) { visComp.add(nxt); q.push(nxt); }
+          }
+        }
+        compList.push(nodes);
+      }
+
+      let isolatedByBridge = 0;
+      const totalHomeCount = allHomeIds.length;
+      if (compList.length > 1 && totalHomeCount > 0) {
+        for (const nodes of compList) {
+          const hc = nodes.filter(id => homeSet.has(id)).length;
+          if (hc > 0 && hc < totalHomeCount) isolatedByBridge++;
+        }
+      }
+
+      let timer = 0;
+      const disc = new Map();
+      const low = new Map();
+      const subHome = new Map();
+      for (const nodes of compList) {
+        const compHomeTotal = nodes.filter(id => homeSet.has(id)).length;
+        if (compHomeTotal === 0) continue;
+
+        const dfs = (u, parent) => {
+          disc.set(u, ++timer);
+          low.set(u, timer);
+          let hCnt = homeSet.has(u) ? 1 : 0;
+
+          for (const v of m.landAdj.get(u) || []) {
+            if (v === parent) continue;
+            if (!disc.has(v)) {
+              dfs(v, u);
+              hCnt += subHome.get(v);
+              if (low.get(v) < low.get(u)) low.set(u, low.get(v));
+
+              if (low.get(v) > disc.get(u)) {
+                const edge = m.edgeMap.get(pairKey(u, v));
+                if (edge && !edge.directLand && edge.bridges.length === 1) {
+                  const sideA = subHome.get(v);
+                  const sideB = compHomeTotal - sideA;
+                  if (sideA > 0 && sideB > 0) isolatedByBridge++;
+                }
+              }
+            } else if (disc.get(v) < low.get(u)) {
+              low.set(u, disc.get(v));
+            }
+          }
+          subHome.set(u, hCnt);
+        };
+
+        dfs(nodes[0], null);
+      }
+
+      // Compute Balance Score (0-100) including nearestEnemy spread
+      const avgBfsList = factionStats.map(s => s.avgBfs);
+      const meanBfs = avgBfsList.reduce((a, b) => a + b, 0) / avgBfsList.length;
+      const stdBfs = Math.sqrt(avgBfsList.reduce((a, b) => a + (b - meanBfs) ** 2, 0) / avgBfsList.length);
+      const voroSpread = Math.max(...voroCounts) - minVoro;
+      const enemyDists = factionStats.map(s => s.nearestEnemy);
+      const enemySpread = enemyDists.length > 0 ? Math.max(...enemyDists) - Math.min(...enemyDists) : 0;
+
+      let score = 100 - stdBfs * 14 - sc2Spread * 8 - voroSpread * 6 - enemySpread * 4 -
+                  capViolations.size * 25 - sc1Violations.size * 25 - capDegViolations * 15 - isolatedByBridge * 20;
+      score = Math.max(0, Math.min(100, Math.round(score)));
+      const grade = getBalanceGrade(score);
+
+      const pass = clustersOk === cfg.players &&
+                   capDegViolations === 0 &&
+                   capViolations.size === 0 &&
+                   sc1Violations.size === 0 &&
+                   minSC2 >= 1 && sc2Spread <= 1 &&
+                   minVoro >= 1 &&
+                   isolatedByBridge === 0;
+
+      return {
+        pass, clustersOk, totalPlayers: cfg.players,
+        maxCapDeg, capDegViolations,
+        capViolations, allThreatCells, scBufferZone, sc1Violations,
+        minSC2, maxSC2, sc2Spread, minVoro, enemySpread, isolatedByBridge,
+        factionStats, score, grade
+      };
+    }
+
+    function cloneMapSnapshot(m) {
+      const snap = {
+        ...m,
+        terrain: m.terrain.map(row => [...row]),
+        ownerGrid: m.ownerGrid.map(row => [...row]),
+        provinces: m.provinces.map(p => ({ ...p })),
+        edges: m.edges.map(e => ({
+          ...e,
+          bridges: e.bridges.map(b => ({ ...b })),
+          riverCrossings: e.riverCrossings.map(rc => ({ ...rc }))
+        })),
+        edgeMap: new Map(),
+        landAdj: new Map(),
+        anyAdj: new Map(),
+        validBridgeSlots: m.validBridgeSlots.map(s => ({ ...s })),
+        bridges: m.bridges.map(b => ({ ...b })),
+        _threatCache: new Map(),
+        _lastTier3: null,
+        validation: m.validation ? {
+          validated: m.validation.validated,
+          tier1: m.validation.tier1,
+          tier2: m.validation.tier2,
+          tier3: m.validation.tier3
+        } : null
+      };
+      for (const e of snap.edges) snap.edgeMap.set(pairKey(e.u, e.v), e);
+      for (const [k, s] of m.landAdj.entries()) snap.landAdj.set(k, new Set(s));
+      for (const [k, s] of m.anyAdj.entries()) snap.anyAdj.set(k, new Set(s));
+      return snap;
+    }
+
+    function runFullValidation(m) {
+      const t1 = validateTier1(m);
+      const t2 = validateTier2(m);
+      const t3 = validateTier3(m);
+      m.validation = {
+        validated: t1.pass && t2.pass && t3.pass,
+        tier1: t1, tier2: t2, tier3: t3
+      };
+      return m.validation;
+    }
+
+    // Staged Generator with Retry (Tier 1 -> Tier 2 -> Tier 3)
+    function generateValidatedMap(mapSize, seed) {
+      const t0 = performance.now();
+      let bestMap = null;
+      let bestRank = -Infinity;
+
+      const considerCandidate = (m, t1, t2, t3) => {
+        const validated = t1.pass && t2.pass && t3.pass;
+        const rank = (validated ? 1000000 : 0) +
+                     (t1.pass ? 100000 : 0) +
+                     (t2.pass ? 50000 : 0) +
+                     (t3.clustersOk * 1000) +
+                     t3.score;
+        if (rank > bestRank) {
+          bestRank = rank;
+          m.validation = { validated, tier1: t1, tier2: t2, tier3: t3 };
+          bestMap = cloneMapSnapshot(m);
+        }
+      };
+
+      for (let t1Try = 0; t1Try < 14; t1Try++) {
+        const m = createEmptyMapData(mapSize, seed);
+        const rng1 = mulberry32(seed * 1009 + t1Try * 97 + mapSize * 13);
+        const t1Pass = generateTerrainTier1(m, rng1);
+        const t1 = validateTier1(m);
+        if (!t1Pass) continue;
+
+        for (let t2Try = 0; t2Try < 4; t2Try++) {
+          const rng2 = mulberry32(seed * 2027 + t1Try * 131 + t2Try * 31);
+          const t2Pass = partitionProvincesTier2(m, rng2);
+          const t2 = validateTier2(m);
+          if (!t2Pass) continue;
+
+          let extraPassTries = 0;
+          let hasValidatedInT2 = false;
+          for (let t3Try = 0; t3Try < 12; t3Try++) {
+            if (hasValidatedInT2) extraPassTries++;
+            const rng3 = mulberry32(seed * 3037 + t1Try * 193 + t2Try * 53 + t3Try * 17);
+            m._lastTier3 = null;
+            if (assignFactionsAndSCsTier3(m, rng3)) {
+              const t3 = m._lastTier3 || validateTier3(m);
+              if (t3.score >= 75) {
+                m.validation = { validated: t1.pass && t2.pass && t3.pass, tier1: t1, tier2: t2, tier3: t3 };
+                m.genTimeMs = Math.max(1, Math.round(performance.now() - t0));
+                return m;
+              }
+              considerCandidate(m, t1, t2, t3);
+              hasValidatedInT2 = true;
+            } else if (m._lastTier3 || bestRank < 150000 + mapSize * 1000) {
+              const t3 = m._lastTier3 || validateTier3(m);
+              considerCandidate(m, t1, t2, t3);
+            }
+            if (hasValidatedInT2 && extraPassTries >= 3 && bestMap?.validation?.validated) {
+              bestMap.genTimeMs = Math.max(1, Math.round(performance.now() - t0));
+              return bestMap;
+            }
+          }
+          if (bestMap?.validation?.validated) {
+            bestMap.genTimeMs = Math.max(1, Math.round(performance.now() - t0));
+            return bestMap;
+          }
+        }
+      }
+
+      if (!bestMap) {
+        bestMap = createEmptyMapData(mapSize, seed);
+        const rng = mulberry32(seed);
+        generateTerrainTier1(bestMap, rng);
+        partitionProvincesTier2(bestMap, rng);
+        assignFactionsAndSCsTier3(bestMap, rng);
+        runFullValidation(bestMap);
+      }
+      bestMap.genTimeMs = Math.max(1, Math.round(performance.now() - t0));
+      return bestMap;
+    }
+
+    // =========================================================================
+    // 4. GEOMETRY & CONTOUR HELPERS (ZERO TRIANGULAR WATER LEAKS)
+    // =========================================================================
+    function computeVisualPole(m, cells, idx) {
+      let avgR = 0, avgC = 0;
+      for (const [r, c] of cells) { avgR += r; avgC += c; }
+      avgR /= cells.length; avgC /= cells.length;
+      let best = cells[0], bestScore = -Infinity;
+      for (const [r, c] of cells) {
+        let sameN = 0;
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < m.rows && nc >= 0 && nc < m.cols && m.ownerGrid[nr][nc] === idx) sameN++;
+        }
+        const score = sameN * 2.2 - Math.hypot(r - avgR, c - avgC) * 1.1;
+        if (score > bestScore) { bestScore = score; best = [r, c]; }
+      }
+      return {
+        r: best[0], c: best[1],
+        x: m.pad + best[1] * m.cell + m.cell / 2,
+        y: m.pad + best[0] * m.cell + m.cell / 2
+      };
+    }
+
+    function traceCellLoops(cells, matchFn) {
+      const nextMap = new Map();
+      const addDir = (x1, y1, x2, y2) => {
+        const k = `${x1},${y1}`;
+        if (!nextMap.has(k)) nextMap.set(k, []);
+        nextMap.get(k).push([x2, y2]);
+      };
+      for (const [r, c] of cells) {
+        if (!matchFn(r - 1, c)) addDir(c, r, c + 1, r);
+        if (!matchFn(r, c + 1)) addDir(c + 1, r, c + 1, r + 1);
+        if (!matchFn(r + 1, c)) addDir(c + 1, r + 1, c, r + 1);
+        if (!matchFn(r, c - 1)) addDir(c, r + 1, c, r);
+      }
+      const used = new Set();
+      const loops = [];
+      for (const [sk, targets] of nextMap.entries()) {
+        for (const [nx, ny] of targets) {
+          const ek = `${sk}->${nx},${ny}`;
+          if (used.has(ek)) continue;
+          const [sx, sy] = sk.split(",").map(Number);
+          const loop = [[sx, sy]];
+          let tx = nx, ty = ny;
+          used.add(ek);
+          let guard = 0;
+          while ((tx !== sx || ty !== sy) && guard++ < 2000) {
+            loop.push([tx, ty]);
+            const ck = `${tx},${ty}`;
+            const cand = nextMap.get(ck) || [];
+            let chosen = null;
+            for (const [px, py] of cand) {
+              const nek = `${ck}->${px},${py}`;
+              if (!used.has(nek)) { chosen = [px, py]; used.add(nek); break; }
+            }
+            if (!chosen) break;
+            tx = chosen[0]; ty = chosen[1];
+          }
+          const simp = [];
+          const n = loop.length;
+          for (let i = 0; i < n; i++) {
+            const prev = loop[(i - 1 + n) % n], cur = loop[i], next = loop[(i + 1) % n];
+            if ((cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0]) !== 0) simp.push(cur);
+          }
+          if (simp.length >= 3) loops.push(simp);
+        }
+      }
+      return loops;
+    }
+
+    function isPureOuterCoastCorner(m, gx, gy) {
+      let landCnt = 0;
+      for (const [r, c] of [[gy - 1, gx - 1], [gy - 1, gx], [gy, gx - 1], [gy, gx]]) {
+        if (r >= 0 && r < m.rows && c >= 0 && c < m.cols && isLand(m.terrain[r][c])) landCnt++;
+      }
+      return landCnt === 1;
+    }
+
+    function buildSmartContourPath(m, loops, smoothFactor) {
+      let d = "";
+      const radius = m.cell * 0.44 * smoothFactor;
+      for (const pts of loops) {
+        const n = pts.length;
+        const screen = pts.map(([gx, gy]) => ({ gx, gy, x: m.pad + gx * m.cell, y: m.pad + gy * m.cell }));
+        for (let i = 0; i < n; i++) {
+          const prev = screen[(i - 1 + n) % n], cur = screen[i], next = screen[(i + 1) % n];
+          const roundThis = smoothFactor > 0.01 && isPureOuterCoastCorner(m, cur.gx, cur.gy);
+          if (!roundThis) {
+            d += (i === 0 ? `M ${cur.x.toFixed(1)} ${cur.y.toFixed(1)}` : ` L ${cur.x.toFixed(1)} ${cur.y.toFixed(1)}`);
+          } else {
+            const len1 = Math.hypot(cur.x - prev.x, cur.y - prev.y) || 1;
+            const len2 = Math.hypot(next.x - cur.x, next.y - cur.y) || 1;
+            const cut1 = Math.min(radius, len1 * 0.45), cut2 = Math.min(radius, len2 * 0.45);
+            const x1 = cur.x - ((cur.x - prev.x) / len1) * cut1, y1 = cur.y - ((cur.y - prev.y) / len1) * cut1;
+            const x2 = cur.x + ((next.x - cur.x) / len2) * cut2, y2 = cur.y + ((next.y - cur.y) / len2) * cut2;
+            d += (i === 0 ? `M ${x1.toFixed(1)} ${y1.toFixed(1)}` : ` L ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+            d += ` Q ${cur.x.toFixed(1)} ${cur.y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+        }
+        d += " Z ";
+      }
+      return d.trim();
+    }
+
+    // =========================================================================
+    // 5. UI STATE & RENDERER
+    // =========================================================================
+    const ui = {
+      map: null,
+      mapSize: 7,
+      seed: 1473,
+      mode: "inspect", // inspect | range | bridge
+      rangeAction: "crossbow",
+      coastSmooth: 0.55,
+      showGrid: false,
+      showGraph: false,
+      showNames: true,
+      showCapThreat: false,
+      showScBuffer: false,
+      selectedPid: null,
+      rangeOriginPid: null,
+      zoom: 1, panX: 0, panY: 0, isPanning: false
+    };
+
+    const svg = document.getElementById("viewportSvg");
+    const toastEl = document.getElementById("toast");
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove("opacity-0", "translate-y-2");
+      toastEl.classList.add("opacity-100", "translate-y-0");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.add("opacity-0", "translate-y-2");
+        toastEl.classList.remove("opacity-100", "translate-y-0");
+      }, 2200);
+    }
+
+    function updateCamera() {
+      const cam = svg.querySelector("#camera-group");
+      if (cam) cam.setAttribute("transform", `translate(${ui.panX.toFixed(1)}, ${ui.panY.toFixed(1)}) scale(${ui.zoom.toFixed(3)})`);
+      document.getElementById("zoomBadge").textContent = `${Math.round(ui.zoom * 100)}%`;
+    }
+
+    function renderBoard() {
+      const m = ui.map;
+      if (!m) return;
+      const boardW = m.cols * m.cell, boardH = m.rows * m.cell;
+      const viewW = boardW + m.pad * 2, viewH = boardH + m.pad * 2;
+      svg.setAttribute("viewBox", `0 0 ${viewW} ${viewH}`);
+      svg.innerHTML = "";
+
+      // Defs: Paper grain + Diagonal hatch patterns
+      const defs = el("defs");
+      const hatchSky = el("pattern", { id: "hatchSky", width: 8, height: 8, patternTransform: "rotate(-45 0 0)", patternUnits: "userSpaceOnUse" });
+      hatchSky.appendChild(el("rect", { width: 8, height: 8, fill: "#38bdf8", "fill-opacity": 0.14 }));
+      hatchSky.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 8, stroke: "#38bdf8", "stroke-width": 1.6, opacity: 0.5 }));
+      defs.appendChild(hatchSky);
+
+      const hatchTarget = el("pattern", { id: "hatchTarget", width: 8, height: 8, patternTransform: "rotate(45 0 0)", patternUnits: "userSpaceOnUse" });
+      hatchTarget.appendChild(el("rect", { width: 8, height: 8, fill: "#38bdf8", "fill-opacity": 0.28 }));
+      hatchTarget.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 8, stroke: "#fbbf24", "stroke-width": 2.2, opacity: 0.82 }));
+      defs.appendChild(hatchTarget);
+
+      svg.appendChild(defs);
+      const cam = el("g", { id: "camera-group" });
+      svg.appendChild(cam);
+
+      // LAYER 1: Deep Teal-Blue Sea & Wave Ripples
+      const gWater = el("g", { id: "layer-water" });
+      gWater.appendChild(el("rect", { x: 0, y: 0, width: viewW, height: viewH, fill: "#4b7a8a" }));
+      for (let r = 0; r < m.rows; r++) {
+        for (let c = 0; c < m.cols; c++) {
+          const t = m.terrain[r][c];
+          if (!isWater(t)) continue;
+          if ((r + c) % 2 === 0 || t === "RIVER") {
+            const cx = m.pad + c * m.cell + m.cell / 2, cy = m.pad + r * m.cell + m.cell / 2;
+            gWater.appendChild(el("path", {
+              d: `M ${cx - 5} ${cy} Q ${cx} ${cy - 2.2} ${cx + 5} ${cy}`,
+              fill: "none", stroke: "#8eb8c7", "stroke-width": 0.95, "stroke-linecap": "round",
+              opacity: t === "RIVER" ? 0.48 : 0.28
+            }));
+          }
+        }
+      }
+      cam.appendChild(gWater);
+
+      // LAYER 2: Solid Parchment Landmass Silhouette (prevents triangular water leaks)
+      const allLand = [];
+      for (let r = 0; r < m.rows; r++) for (let c = 0; c < m.cols; c++) if (isLand(m.terrain[r][c])) allLand.push([r, c]);
+      const unifiedLoops = traceCellLoops(allLand, (r, c) => r >= 0 && r < m.rows && c >= 0 && c < m.cols && isLand(m.terrain[r][c]));
+      const unifiedPath = buildSmartContourPath(m, unifiedLoops, ui.coastSmooth);
+
+      const gSil = el("g", { id: "layer-landmass" });
+      gSil.appendChild(el("path", { d: unifiedPath, fill: "#284650", stroke: "#284650", "stroke-width": 5.5, "stroke-linejoin": "round" }));
+      gSil.appendChild(el("path", { d: unifiedPath, fill: "#f5ebd6", stroke: "#5c4732", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+      cam.appendChild(gSil);
+
+      // Compute Range Targets for Mode 2 (unified targetSet + Seal self-defense)
+      const targetSet = new Set();
+      let sealSelfPid = null;
+      const sealNoteEl = document.getElementById("sealRangeNote");
+      if (ui.mode === "range" && ui.rangeOriginPid) {
+        if (ui.rangeAction === "melee") {
+          for (const id of m.landAdj.get(ui.rangeOriginPid) || []) targetSet.add(id);
+        } else if (ui.rangeAction === "horse") {
+          const dLand = bfsGraph(m.landAdj, [ui.rangeOriginPid], 2);
+          for (const [id, d] of dLand.entries()) if (d === 2) targetSet.add(id);
+        } else if (ui.rangeAction === "crossbow") {
+          const cb = getCrossbowReachable(m, ui.rangeOriginPid);
+          for (const id of cb.cost1) targetSet.add(id);
+          for (const id of cb.cost2) targetSet.add(id);
+        } else if (ui.rangeAction === "seal") {
+          sealSelfPid = ui.rangeOriginPid;
+          for (const id of m.landAdj.get(ui.rangeOriginPid) || []) targetSet.add(id);
+        }
+      }
+      if (sealNoteEl) {
+        if (ui.mode === "range" && ui.rangeAction === "seal" && sealSelfPid) {
+          const originP = m.provinces.find(pr => pr.id === sealSelfPid);
+          const totalDef = originP && originP.sc === "capital" ? 3 : 2;
+          const locLabel = originP && originP.sc === "capital" ? "Thủ đô (+1 nền +1 Ấn)" : "Tỉnh thường/Thành khác (+1 Ấn)";
+          sealNoteEl.classList.remove("hidden");
+          sealNoteEl.innerHTML = `
+            <div class="font-bold text-amber-300">Ấn Cổ Loa · Kiên cố</div>
+            <div>• Tự thủ (<strong>${originP ? originP.name : sealSelfPid}</strong>): Tổng thủ = <strong class="text-white">${totalDef}</strong> (${locLabel})</div>
+            <div>• Bọc lót (${targetSet.size} ô kề land): cộng thêm <strong>+1</strong> thủ → tổng <strong class="text-sky-300">+2 bọc lót</strong> (không qua sông thuần)</div>
+          `;
+        } else {
+          sealNoteEl.classList.add("hidden");
+        }
+      }
+
+      const v3 = m.validation?.tier3;
+
+      // LAYER 3: Provinces
+      const gProvs = el("g", { id: "layer-provinces" });
+      let selectedPathD = null;
+      for (const p of m.provinces) {
+        if (p.cells.length === 0) continue;
+        const dPath = buildSmartContourPath(m, p.loops, ui.coastSmooth);
+        const isHome = (p.sc === "home" || p.sc === "capital") && p.owner;
+        const wl = isHome ? WARLORD_MAP[p.owner] : null;
+        const isSelected = (ui.mode === "range" ? ui.rangeOriginPid : ui.selectedPid) === p.id;
+        const isViolated = v3 && (v3.capViolations.has(p.id) || v3.sc1Violations.has(p.id));
+        if (isSelected) selectedPathD = dPath;
+
+        const pg = el("g", { class: "prov-group", style: "cursor:pointer" });
+        pg.appendChild(el("path", { d: dPath, fill: "#f5ebd6", stroke: "#6e583e", "stroke-width": 1.15, "stroke-linejoin": "round" }));
+
+        if (wl) {
+          pg.appendChild(el("path", {
+            d: dPath, fill: wl.color, "fill-opacity": 0.44,
+            stroke: wl.dark, "stroke-width": p.sc === "capital" ? 2.1 : 1.4, "stroke-linejoin": "round"
+          }));
+        }
+
+        // Optional overlays: SC Buffer (land=1) & Capital Threat Zone (Tầm 2)
+        if (ui.showScBuffer && v3 && v3.scBufferZone.has(p.id)) {
+          pg.appendChild(el("path", { d: dPath, fill: "url(#hatchSky)", stroke: "#0284c7", "stroke-width": 1.2, "stroke-dasharray": "3 2" }));
+        }
+        if (ui.showCapThreat && v3 && v3.allThreatCells.has(p.id)) {
+          pg.appendChild(el("path", { d: dPath, fill: "#f43f5e", "fill-opacity": 0.22, stroke: "#e11d48", "stroke-width": 1.2 }));
+        }
+
+        // Range highlights (single unified target style + Seal self-defense)
+        if (sealSelfPid === p.id) {
+          pg.appendChild(el("path", { d: dPath, fill: "#f59e0b", "fill-opacity": 0.45, stroke: "#b45309", "stroke-width": 3.0, "stroke-linejoin": "round" }));
+        } else if (targetSet.has(p.id)) {
+          pg.appendChild(el("path", { d: dPath, fill: "url(#hatchTarget)", stroke: "#f59e0b", "stroke-width": 2.0, "stroke-dasharray": "4 2.5", "stroke-linejoin": "round" }));
+        }
+
+        // Violation highlight (Red pulsing border)
+        if (isViolated) {
+          pg.appendChild(el("path", { d: dPath, fill: "#ef4444", "fill-opacity": 0.35, stroke: "#dc2626", "stroke-width": 2.8 }));
+        }
+
+        pg.addEventListener("mouseenter", () => {
+          if (!ui.selectedPid && ui.mode === "inspect") renderInspector(p);
+        });
+        pg.addEventListener("click", (ev) => {
+          if (ui.isPanning) return;
+          ev.stopPropagation();
+          if (ui.mode === "range") {
+            ui.rangeOriginPid = p.id;
+            ui.selectedPid = p.id;
+          } else {
+            ui.selectedPid = p.id;
+          }
+          renderBoard();
+          renderInspector(p);
+        });
+
+        gProvs.appendChild(pg);
+      }
+      cam.appendChild(gProvs);
+
+      // LAYER 4: Optional Grid
+      if (ui.showGrid) {
+        const gGrid = el("g", { "pointer-events": "none" });
+        for (let r = 0; r <= m.rows; r++) {
+          gGrid.appendChild(el("line", { x1: m.pad, y1: m.pad + r * m.cell, x2: m.pad + boardW, y2: m.pad + r * m.cell, stroke: "#1e293b", "stroke-width": 0.5, opacity: 0.25 }));
+        }
+        for (let c = 0; c <= m.cols; c++) {
+          gGrid.appendChild(el("line", { x1: m.pad + c * m.cell, y1: m.pad, x2: m.pad + c * m.cell, y2: m.pad + boardH, stroke: "#1e293b", "stroke-width": 0.5, opacity: 0.25 }));
+        }
+        cam.appendChild(gGrid);
+      }
+
+      // LAYER 4.5: Selected Province Crisp Double Rim (always above all provinces, below icons/labels)
+      if (selectedPathD) {
+        const gSelection = el("g", { id: "layer-selection", "pointer-events": "none" });
+        gSelection.appendChild(el("path", { d: selectedPathD, fill: "none", stroke: "#0f172a", "stroke-width": 4.5, "stroke-linejoin": "round" }));
+        gSelection.appendChild(el("path", { d: selectedPathD, fill: "none", stroke: "#ffffff", "stroke-width": 2.2, "stroke-linejoin": "round" }));
+        cam.appendChild(gSelection);
+      }
+
+      // LAYER 5: Hand-Drawn Mountain Peaks (Top & Left)
+      const gMtn = el("g", { id: "layer-mountains", "pointer-events": "none" });
+      for (let r = 0; r < m.rows; r++) {
+        for (let c = 0; c < m.cols; c++) {
+          if (m.terrain[r][c] !== "MOUNTAIN") continue;
+          const x = m.pad + c * m.cell, y = m.pad + r * m.cell;
+          const cx = x + m.cell / 2, cy = y + m.cell / 2 + 2.5, s = m.cell * 0.42;
+          gMtn.appendChild(el("rect", { x: x - 0.5, y: y - 0.5, width: m.cell + 1, height: m.cell + 1, fill: "#dfd1b4" }));
+          gMtn.appendChild(el("path", {
+            d: `M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4} Z`,
+            fill: "#b8a381", opacity: 0.65
+          }));
+          gMtn.appendChild(el("path", {
+            d: `M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} M ${cx + s * 0.1} ${cy - s * 0.3} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4}`,
+            fill: "none", stroke: "#5c4a35", "stroke-width": 1.1, "stroke-linecap": "round", "stroke-linejoin": "round"
+          }));
+        }
+      }
+      cam.appendChild(gMtn);
+
+      // LAYER 6: Wooden Bridges
+      const gBridges = el("g", { id: "layer-bridges", "pointer-events": "none" });
+      for (const b of m.bridges) {
+        const x = m.pad + b.col * m.cell, y = m.pad + b.row * m.cell;
+        const cx = x + m.cell / 2, cy = y + m.cell / 2;
+        const bw = Math.max(9, m.cell * 0.44), over = 4;
+        const bg = el("g");
+        if (b.orientation === "horizontal") {
+          const bx = x - over, by = cy - bw / 2, len = m.cell + over * 2;
+          bg.appendChild(el("rect", { x: bx + 1.5, y: by + 2, width: len - 1, height: bw, rx: 2, fill: "#1b2e36", opacity: 0.4 }));
+          bg.appendChild(el("rect", { x: bx, y: by, width: len, height: bw, rx: 2, fill: "#b08452", stroke: "#2c241b", "stroke-width": 1 }));
+          for (let px = bx + 5; px < bx + len - 3; px += 5) bg.appendChild(el("line", { x1: px, y1: by + 1.5, x2: px, y2: by + bw - 1.5, stroke: "#6b4b29", "stroke-width": 0.8 }));
+          bg.appendChild(el("rect", { x: bx, y: by - 0.8, width: len, height: 2, fill: "#5e4021" }));
+          bg.appendChild(el("rect", { x: bx, y: by + bw - 1.2, width: len, height: 2, fill: "#5e4021" }));
+        } else {
+          const bx = cx - bw / 2, by = y - over, len = m.cell + over * 2;
+          bg.appendChild(el("rect", { x: bx + 2, y: by + 1.5, width: bw, height: len - 1, rx: 2, fill: "#1b2e36", opacity: 0.4 }));
+          bg.appendChild(el("rect", { x: bx, y: by, width: bw, height: len, rx: 2, fill: "#b08452", stroke: "#2c241b", "stroke-width": 1 }));
+          for (let py = by + 5; py < by + len - 3; py += 5) bg.appendChild(el("line", { x1: bx + 1.5, y1: py, x2: bx + bw - 1.5, y2: py, stroke: "#6b4b29", "stroke-width": 0.8 }));
+          bg.appendChild(el("rect", { x: bx - 0.8, y: by, width: 2, height: len, fill: "#5e4021" }));
+          bg.appendChild(el("rect", { x: bx + bw - 1.2, y: by, width: 2, height: len, fill: "#5e4021" }));
+        }
+        gBridges.appendChild(bg);
+      }
+      cam.appendChild(gBridges);
+
+      // LAYER 7: Optional 2-Layer Graph Overlay
+      if (ui.showGraph) {
+        const gGraph = el("g", { "pointer-events": "none" });
+        const provById = Object.fromEntries(m.provinces.map(p => [p.id, p]));
+        for (const e of m.edges) {
+          const a = provById[e.u], b = provById[e.v];
+          if (!a || !b) continue;
+          const col = e.directLand ? "#22c55e" : (e.bridges.length > 0 ? "#f59e0b" : "#38bdf8");
+          gGraph.appendChild(el("line", {
+            x1: a.pole.x, y1: a.pole.y, x2: b.pole.x, y2: b.pole.y,
+            stroke: col, "stroke-width": e.bridges.length > 0 ? 2.2 : 1.3,
+            "stroke-dasharray": e.engineType === "river" ? "4 3" : "none",
+            opacity: 0.8
+          }));
+        }
+        cam.appendChild(gGraph);
+      }
+
+      // LAYER 8: Capitals, SCs & Historical Labels
+      const gMarkers = el("g", { id: "layer-markers", "pointer-events": "none" });
+      const fontSize = m.mapSize === 12 ? 6.8 : (m.mapSize === 7 ? 7.8 : 8.8);
+      for (const p of m.provinces) {
+        if (p.cells.length === 0) continue;
+        const { x, y } = p.pole;
+        const wl = p.owner ? WARLORD_MAP[p.owner] : null;
+
+        if (p.sc === "capital" && wl) {
+          gMarkers.appendChild(el("circle", { cx: x, cy: y - 2, r: 8.5, fill: "#fff9ed", stroke: wl.dark, "stroke-width": 1.6, "stroke-dasharray": "3 1.5" }));
+          const star = el("text", { x, y: y + 2, "font-size": 10.5, "text-anchor": "middle", fill: wl.dark, "font-weight": 800 });
+          star.textContent = "★";
+          gMarkers.appendChild(star);
+        } else if (p.sc === "home" && wl) {
+          gMarkers.appendChild(el("circle", { cx: x, cy: y - 1, r: 5.8, fill: "#fff9ed", stroke: wl.dark, "stroke-width": 1.4 }));
+          gMarkers.appendChild(el("circle", { cx: x, cy: y - 1, r: 2.8, fill: wl.dark }));
+        } else if (p.sc === "neutral") {
+          gMarkers.appendChild(el("circle", { cx: x, cy: y - 1, r: 5.8, fill: "#fffaf0", stroke: "#4a3928", "stroke-width": 1.4 }));
+          gMarkers.appendChild(el("circle", { cx: x, cy: y - 1, r: 2.4, fill: "#8a7253" }));
+        }
+
+        if (ui.showNames) {
+          const ly = p.sc !== "none" ? y + 11 : y + 3;
+          const lbl = el("text", {
+            x, y: ly, "font-size": fontSize, "font-weight": p.sc === "capital" ? 800 : 600,
+            "text-anchor": "middle", fill: p.sc === "capital" && wl ? wl.dark : "#2c241b",
+            stroke: "#f5ebd6", "stroke-width": 2.2, "paint-order": "stroke"
+          });
+          lbl.textContent = p.name;
+          gMarkers.appendChild(lbl);
+        }
+
+        if (sealSelfPid === p.id) {
+          const totalDef = p.sc === "capital" ? 3 : 2;
+          const tagY = p.sc !== "none" || ui.showNames ? y - 18 : y - 12;
+          gMarkers.appendChild(el("rect", { x: x - 24, y: tagY, width: 48, height: 12, rx: 3, fill: "#78350f", stroke: "#fde68a", "stroke-width": 1 }));
+          const defTxt = el("text", { x, y: tagY + 8.5, "font-size": 7.2, "text-anchor": "middle", fill: "#fef3c7", "font-weight": 800 });
+          defTxt.textContent = `Thủ = ${totalDef}`;
+          gMarkers.appendChild(defTxt);
+        } else if (ui.mode === "range" && ui.rangeAction === "seal" && targetSet.has(p.id)) {
+          const tagY = p.sc !== "none" || ui.showNames ? y - 16 : y - 10;
+          gMarkers.appendChild(el("rect", { x: x - 14, y: tagY, width: 28, height: 10.5, rx: 2.5, fill: "#0c4a6e", stroke: "#fbbf24", "stroke-width": 0.9 }));
+          const supTxt = el("text", { x, y: tagY + 7.5, "font-size": 6.6, "text-anchor": "middle", fill: "#fef08a", "font-weight": 800 });
+          supTxt.textContent = `+2 thủ`;
+          gMarkers.appendChild(supTxt);
+        }
+      }
+      cam.appendChild(gMarkers);
+
+      // LAYER 9: Live Bridge Editor Hitboxes
+      if (ui.mode === "bridge") {
+        const gEdit = el("g", { id: "layer-editor" });
+        const seen = new Set();
+        for (const s of m.validBridgeSlots) {
+          const sk = `${s.row},${s.col}`;
+          if (seen.has(sk)) continue;
+          seen.add(sk);
+          const hit = el("rect", {
+            x: m.pad + s.col * m.cell + 2, y: m.pad + s.row * m.cell + 2,
+            width: m.cell - 4, height: m.cell - 4, rx: 4,
+            fill: s.active ? "transparent" : "rgba(245, 235, 214, 0.25)",
+            stroke: s.active ? "#f59e0b" : "#f5ebd6",
+            "stroke-width": 1.3, "stroke-dasharray": "3 2",
+            class: "bridge-slot-hit"
+          });
+          hit.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            m.terrain[s.row][s.col] = s.active ? "RIVER" : "BRIDGE";
+            rebuildGeometryAndGraph(m, false);
+            runFullValidation(m);
+            renderAll();
+            showToast(s.active ? "Đã gỡ cầu gỗ — đã kiểm định lại!" : "Đã bắc cầu gỗ — đã kiểm định lại!");
+          });
+          gEdit.appendChild(hit);
+        }
+        cam.appendChild(gEdit);
+      }
+
+      // LAYER 10: Classical Double Ink Frame & Red Imperial Seal
+      const gFrame = el("g", { "pointer-events": "none" });
+      gFrame.appendChild(el("rect", { x: m.pad, y: m.pad, width: boardW, height: boardH, fill: "none", stroke: "#2c241b", "stroke-width": 2.8 }));
+      gFrame.appendChild(el("rect", { x: m.pad - 4.5, y: m.pad - 4.5, width: boardW + 9, height: boardH + 9, fill: "none", stroke: "#c8964b", "stroke-width": 1.1, opacity: 0.75 }));
+
+      const gSeal = el("g", { transform: `translate(${viewW - m.pad - 118}, ${viewH - m.pad - 52})` });
+      gSeal.appendChild(el("rect", { x: 0, y: 0, width: 108, height: 42, rx: 4, fill: "#f6ecd8", "fill-opacity": 0.92, stroke: "#9e3426", "stroke-width": 2 }));
+      gSeal.appendChild(el("rect", { x: 3, y: 3, width: 102, height: 36, rx: 2, fill: "none", stroke: "#9e3426", "stroke-width": 0.8 }));
+      const s1 = el("text", { x: 54, y: 19, "font-size": 10.5, "font-weight": 800, "text-anchor": "middle", fill: "#9e3426", "letter-spacing": "1" });
+      s1.textContent = "ĐẠI VIỆT CỔ ĐỒ";
+      const s2 = el("text", { x: 54, y: 32, "font-size": 8, "font-weight": 600, "text-anchor": "middle", fill: "#4a3928" });
+      s2.textContent = `${m.mapSize} Sứ Quân · ${m.provinces.length} Tỉnh`;
+      gSeal.appendChild(s1); gSeal.appendChild(s2);
+      gFrame.appendChild(gSeal);
+      cam.appendChild(gFrame);
+
+      updateCamera();
+    }
+
+    function renderInspector(p) {
+      const box = document.getElementById("inspectorContent");
+      const m = ui.map;
+      if (!p || !m) {
+        box.innerHTML = "Di chuột hoặc bấm vào một tỉnh để xem thông số đồ thị 2 lớp và khoảng cách BFS tới quê nhà gần nhất.";
+        return;
+      }
+      const wl = p.owner ? WARLORD_MAP[p.owner] : null;
+      const role = p.sc === "capital" ? `★ Thủ đô (${wl.name})`
+        : (p.sc === "home" ? `● Thành thị quê (${wl.name})`
+        : (p.sc === "neutral" ? "● Thành thị vô chủ" : "Tỉnh thường"));
+
+      const directLand = [], bridges = [], riverCross = [];
+      for (const nxt of m.anyAdj.get(p.id) || []) {
+        const e = m.edgeMap.get(pairKey(p.id, nxt));
+        if (!e) continue;
+        if (e.directLand) directLand.push(nxt);
+        if (e.bridges.length > 0) bridges.push(`${nxt}(${e.bridges.length})`);
+        if (e.riverCrossings.length > 0) riverCross.push(`${nxt}(${e.riverCrossings.length})`);
+      }
+
+      // BFS to nearest home province
+      let minHomeD = Infinity, nearestFaction = "—";
+      const dMap = bfsGraph(m.landAdj, [p.id]);
+      for (const hp of m.provinces) {
+        if (hp.homeFaction) {
+          const d = dMap.get(hp.id) ?? 99;
+          if (d < minHomeD) { minHomeD = d; nearestFaction = WARLORD_MAP[hp.homeFaction].domain; }
+        }
+      }
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between mb-0.5">
+          <span class="font-extrabold text-amber-400 text-xs">${p.name}</span>
+          <span class="font-mono text-[10px] text-slate-400">${p.id.toUpperCase()} · ${p.cells.length} ô</span>
+        </div>
+        <div class="text-slate-100 font-semibold mb-1.5">${role}</div>
+        <div class="space-y-0.5 text-[10.5px]">
+          <div><span class="text-emerald-400 font-bold">Direct Land (${directLand.length}):</span> <span class="font-mono text-slate-300">${directLand.join(", ") || "—"}</span></div>
+          <div><span class="text-amber-400 font-bold">Bridges (${bridges.length}):</span> <span class="font-mono text-slate-300">${bridges.join(", ") || "—"}</span></div>
+          <div><span class="text-sky-400 font-bold">River Cross (${riverCross.length}):</span> <span class="font-mono text-slate-300">${riverCross.join(", ") || "—"}</span></div>
+          <div class="pt-1 border-t border-slate-800 mt-1 text-slate-300">
+            BFS tới quê gần nhất: <strong class="text-emerald-300">${minHomeD} bước</strong> (từ ${nearestFaction})
+          </div>
+          ${ui.mode === "range" && ui.rangeAction === "seal" && ui.rangeOriginPid === p.id
+            ? `<div class="text-amber-300 font-semibold">Ấn Cổ Loa (Kiên cố): Tự thủ = ${p.sc === "capital" ? 3 : 2} · Bọc lót +2 tới ${m.landAdj.get(p.id)?.size || 0} ô kề land</div>`
+            : ""}
+        </div>
+      `;
+    }
+
+    function renderAuditPanel() {
+      const m = ui.map;
+      if (!m || !m.validation) return;
+      const { validated, tier1: t1, tier2: t2, tier3: t3 } = m.validation;
+
+      // Top-right status pill & Export buttons
+      const pill = document.getElementById("statusPill");
+      const grade = t3.grade || getBalanceGrade(t3.score);
+      pill.textContent = validated ? `VALIDATED · Hạng ${grade} | ${m.genTimeMs} ms` : `INVALID (${grade}) | ${m.genTimeMs} ms`;
+      pill.className = validated
+        ? "absolute top-3 right-3 px-3 py-1 rounded-lg text-[11px] font-mono font-bold border shadow-lg bg-emerald-950/90 text-emerald-300 border-emerald-600/60"
+        : "absolute top-3 right-3 px-3 py-1 rounded-lg text-[11px] font-mono font-bold border shadow-lg bg-rose-950/90 text-rose-300 border-rose-600/60";
+
+      document.getElementById("btnExportSvg").disabled = !validated;
+      document.getElementById("btnExportJson").disabled = !validated;
+
+      // Summary Cards
+      const sumStatus = document.getElementById("sumStatus");
+      sumStatus.textContent = validated ? `VALIDATED · ${grade}` : "FAIL";
+      sumStatus.className = validated ? "text-xs font-extrabold text-emerald-400 mt-0.5" : "text-xs font-extrabold text-rose-400 mt-0.5";
+      document.getElementById("sumTime").textContent = `${m.genTimeMs} ms`;
+      document.getElementById("sumScore").textContent = `${t3.score} / 100 (${grade})`;
+
+      const row = (ok, txt) => `<div class="${ok ? "text-emerald-300" : "text-rose-400 font-semibold"}">${ok ? "✓" : "✗"} ${txt}</div>`;
+      const badge = (ok) => `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${ok ? "bg-emerald-950 text-emerald-300 border border-emerald-700/60" : "bg-rose-950 text-rose-300 border border-rose-700/60"}">${ok ? "PASS" : "FAIL"}</span>`;
+
+      document.getElementById("tier1Box").innerHTML = `
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">Tầng 1 · Địa hình & Thủy văn</span>
+          ${badge(t1.pass)}
+        </div>
+        <div class="space-y-0.5">
+          ${row(t1.edgeLand === 0, `0 tỉnh chạm mép (hiện tại: ${t1.edgeLand})`)}
+          ${row(t1.pinches === 0, `Lỗi khe chéo 2×2: ${t1.pinches}`)}
+          ${row(t1.pools === 0, `Ao sông 2×2 nội địa: ${t1.pools}`)}
+          ${row(t1.hydro.ok, `100% sông ra biển mép ngoài (${t1.hydro.reachedRiver}/${t1.hydro.totalRiver} ô${t1.hydro.inlandSea ? `, biển nội địa: ${t1.hydro.inlandSea}` : ""})`)}
+        </div>
+      `;
+
+      document.getElementById("tier2Box").innerHTML = `
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">Tầng 2 · Tỉnh & Liên thông</span>
+          ${badge(t2.pass)}
+        </div>
+        <div class="space-y-0.5">
+          ${row(t2.count === t2.target, `Đủ quota tỉnh (${t2.count}/${t2.target})`)}
+          ${row(t2.minCells >= 3, `Mọi tỉnh ≥ 3 ô (nhỏ nhất: ${t2.minCells} ô)`)}
+          ${row(t2.reach === t2.count, `Đồ thị land liên thông 100% (${t2.reach}/${t2.count})`)}
+        </div>
+      `;
+
+      document.getElementById("tier3Box").innerHTML = `
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">Tầng 3 · Khai cuộc & Cân bằng v2.5</span>
+          ${badge(t3.pass)}
+        </div>
+        <div class="space-y-0.5">
+          ${row(t3.clustersOk === t3.totalPlayers, `Đủ ${t3.totalPlayers} cụm 3 thành quê liền thổ`)}
+          ${row(t3.capDegViolations === 0, `Bậc Thủ đô [3..${t3.maxCapDeg}] (vi phạm: ${t3.capDegViolations})`)}
+          ${row(t3.capViolations.size === 0, `An toàn Thủ đô Tầm 2 (vi phạm: ${t3.capViolations.size})`)}
+          ${row(t3.sc1Violations.size === 0, `Đệm SC vô chủ: 0 SC ở land = 1 (lỗi: ${t3.sc1Violations.size})`)}
+          ${row(t3.minSC2 >= 1 && t3.sc2Spread <= 1, `Cân bằng SC tầm 2: min ${t3.minSC2}, max ${t3.maxSC2} (lệch ${t3.sc2Spread} ≤ 1)`)}
+          ${row(t3.minVoro >= 1, `Phân bổ Voronoi: min ${t3.minVoro} ≥ 1 (không Voro = 0)`)}
+          ${row(t3.isolatedByBridge === 0, `Cầu cắt cụm quê 3×N: ${t3.isolatedByBridge} lỗi`)}
+        </div>
+      `;
+
+      document.getElementById("factionTableBody").innerHTML = t3.factionStats.map(s => `
+        <tr>
+          <td class="py-1 pr-1 font-sans">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.wl.color}"></span>
+              <span class="text-slate-200 truncate max-w-[82px]" title="${s.wl.domain} (${s.wl.name})">${s.wl.domain}</span>
+            </div>
+          </td>
+          <td class="py-1 px-1 text-center ${s.capDeg >= 3 && s.capDeg <= t3.maxCapDeg ? "text-emerald-400" : "text-rose-400 font-bold"}">${s.capDeg}</td>
+          <td class="py-1 px-1 text-center ${s.sc1 === 0 ? "text-emerald-400" : "text-rose-400 font-bold"}">${s.sc1}</td>
+          <td class="py-1 px-1 text-center text-sky-300">${s.sc2}</td>
+          <td class="py-1 px-1 text-center text-slate-300">${s.avgBfs.toFixed(1)}</td>
+          <td class="py-1 px-1 text-center ${s.voro >= 1 ? "text-amber-300" : "text-rose-400 font-bold"}">${s.voro}</td>
+          <td class="py-1 pl-1 text-center text-slate-300">${s.nearestEnemy}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderAll() {
+      renderBoard();
+      renderAuditPanel();
+      if (ui.selectedPid && ui.map) {
+        renderInspector(ui.map.provinces.find(p => p.id === ui.selectedPid));
+      }
+    }
+
+    function showRuntimeError(msg) {
+      const banner = document.getElementById("runtimeErrorBanner");
+      const txt = document.getElementById("runtimeErrorText");
+      if (banner && txt) {
+        txt.textContent = msg;
+        banner.classList.remove("hidden");
+      }
+    }
+
+    window.onerror = function (message, source, lineno, colno) {
+      showRuntimeError(`${message} (dòng ${lineno}:${colno})`);
+      return false;
+    };
+    window.addEventListener("unhandledrejection", (ev) => {
+      showRuntimeError(`Async error: ${ev.reason?.message || ev.reason || "Unknown error"}`);
+    });
+
+    function loadMap(size, seed) {
+      try {
+        ui.mapSize = size;
+        ui.seed = seed;
+        ui.selectedPid = null;
+        ui.rangeOriginPid = null;
+        document.getElementById("seedInput").value = seed;
+        ui.map = generateValidatedMap(size, seed);
+        renderAll();
+        renderInspector(null);
+      } catch (err) {
+        console.error(err);
+        showRuntimeError(`Lỗi khi sinh/tải map (size=${size}, seed=${seed}): ${err?.message || err}`);
+      }
+    }
+
+    // =========================================================================
+    // 6. STRESS-TEST & REPRODUCIBLE BENCHMARK MODULE
+    // =========================================================================
+    function describeValidationFailure(m) {
+      const { tier1: t1, tier2: t2, tier3: t3 } = m.validation;
+      if (!t1.pass) {
+        const reasons = [];
+        if (t1.edgeLand > 0) reasons.push(`chạm mép=${t1.edgeLand}`);
+        if (t1.pinches > 0) reasons.push(`khe chéo=${t1.pinches}`);
+        if (t1.pools > 0) reasons.push(`ao sông=${t1.pools}`);
+        if (!t1.hydro.ok) reasons.push(`sông=${t1.hydro.reachedRiver}/${t1.hydro.totalRiver}, biển nội địa=${t1.hydro.inlandSea || 0}`);
+        return { tier: "Tầng 1", reason: reasons.join("; ") };
+      }
+      if (!t2.pass) {
+        const reasons = [];
+        if (t2.count !== t2.target) reasons.push(`tỉnh=${t2.count}/${t2.target}`);
+        if (t2.minCells < 3) reasons.push(`minCells=${t2.minCells}`);
+        if (t2.reach < t2.count) reasons.push(`liên thông=${t2.reach}/${t2.count}`);
+        return { tier: "Tầng 2", reason: reasons.join("; ") };
+      }
+      const reasons = [];
+      if (t3.clustersOk !== t3.totalPlayers) reasons.push(`cụm quê=${t3.clustersOk}/${t3.totalPlayers}`);
+      if (t3.capDegViolations > 0) reasons.push(`bậc Thủ đô lỗi=${t3.capDegViolations}`);
+      if (t3.capViolations.size > 0) reasons.push(`an toàn Thủ đô=${t3.capViolations.size}`);
+      if (t3.sc1Violations.size > 0) reasons.push(`SC1=${t3.sc1Violations.size}`);
+      if (t3.minSC2 < 1 || t3.sc2Spread > 1) reasons.push(`SC2 min=${t3.minSC2}/spread=${t3.sc2Spread}`);
+      if (t3.minVoro < 1) reasons.push(`minVoro=${t3.minVoro}`);
+      if (t3.isolatedByBridge > 0) reasons.push(`cầu cắt=${t3.isolatedByBridge}`);
+      return { tier: "Tầng 3", reason: reasons.join("; ") || "Không rõ" };
+    }
+
+    async function runStressTest(size, count = 20, baseSeed = 1001, fixedSeeds = null) {
+      const wrap = document.getElementById("stressProgressWrap");
+      const bar = document.getElementById("stressProgressBar");
+      const pct = document.getElementById("stressProgressPct");
+      const lbl = document.getElementById("stressProgressLabel");
+      wrap.classList.remove("hidden");
+      const seeds = fixedSeeds || Array.from({ length: count }, (_, i) => baseSeed + i * 7);
+      const total = seeds.length;
+      lbl.textContent = `Đang test cỡ ${MAP_CONFIGS[size].label}...`;
+
+      let passed = 0, totalMs = 0, totalScore = 0;
+      let minScore = Infinity, maxScore = -Infinity;
+      const grades = { S: 0, A: 0, B: 0, C: 0 };
+      const results = [];
+      const failures = [];
+
+      for (let i = 0; i < total; i++) {
+        const s = seeds[i];
+        const m = generateValidatedMap(size, s);
+        const ok = m.validation.validated;
+        const sc = m.validation.tier3.score;
+        const gr = m.validation.tier3.grade || getBalanceGrade(sc);
+        if (ok) passed++;
+        else failures.push({ size, seed: s, ...describeValidationFailure(m) });
+
+        totalMs += m.genTimeMs;
+        totalScore += sc;
+        if (sc < minScore) minScore = sc;
+        if (sc > maxScore) maxScore = sc;
+        grades[gr] = (grades[gr] || 0) + 1;
+        results.push({ seed: s, ok, ms: m.genTimeMs, score: sc, grade: gr, size });
+
+        pct.textContent = `${i + 1}/${total}`;
+        bar.style.width = `${((i + 1) / total) * 100}%`;
+        await new Promise(r => setTimeout(r, 8));
+      }
+
+      return {
+        size,
+        count: total,
+        passed,
+        passRate: Math.round((passed / total) * 100),
+        avgMs: Math.round(totalMs / total),
+        minScore: total > 0 ? minScore : 0,
+        avgScore: Math.round(totalScore / total),
+        maxScore: total > 0 ? maxScore : 0,
+        grades,
+        failures,
+        results,
+        top5: results.filter(r => r.ok).sort((a, b) => b.score - a.score).slice(0, 5)
+      };
+    }
+
+    function renderStressOutputs(resList) {
+      const totalCount = resList.reduce((a, r) => a + r.count, 0);
+      const totalPassed = resList.reduce((a, r) => a + r.passed, 0);
+      const totalMsSum = resList.reduce((a, r) => a + r.avgMs * r.count, 0);
+      const totalScoreSum = resList.reduce((a, r) => a + r.avgScore * r.count, 0);
+      const minSc = Math.min(...resList.map(r => r.minScore));
+      const maxSc = Math.max(...resList.map(r => r.maxScore));
+      const grades = { S: 0, A: 0, B: 0, C: 0 };
+      const allFailures = [];
+      const allTop = [];
+      for (const r of resList) {
+        grades.S += r.grades.S; grades.A += r.grades.A;
+        grades.B += r.grades.B; grades.C += r.grades.C;
+        allFailures.push(...r.failures);
+        allTop.push(...r.top5);
+      }
+
+      document.getElementById("stressSummary").classList.remove("hidden");
+      document.getElementById("stPassRate").textContent = `${Math.round((totalPassed / totalCount) * 100)}% (${totalPassed}/${totalCount})`;
+      document.getElementById("stAvgTime").textContent = `${Math.round(totalMsSum / totalCount)} ms`;
+      document.getElementById("stAvgScore").textContent = `${minSc} / ${Math.round(totalScoreSum / totalCount)} / ${maxSc}`;
+      document.getElementById("stGrades").textContent = `${grades.S} / ${grades.A} / ${grades.B} / ${grades.C}`;
+
+      const failWrap = document.getElementById("stressFailWrap");
+      const failList = document.getElementById("stressFailList");
+      failWrap.classList.remove("hidden");
+      document.getElementById("stressFailCount").textContent = `${allFailures.length} lỗi`;
+      if (allFailures.length === 0) {
+        failList.innerHTML = `<div class="text-[11px] text-emerald-400 font-semibold">0 seed thất bại — 100% đạt chuẩn 3 tầng!</div>`;
+      } else {
+        failList.innerHTML = allFailures.map(f => `
+          <button data-seed="${f.seed}" data-size="${f.size}" class="fail-seed-btn w-full text-left px-2 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-800/60 text-[10.5px] transition">
+            <div class="flex justify-between font-mono font-bold text-rose-300">
+              <span>${f.size}SQ · Seed ${f.seed}</span>
+              <span>${f.tier}</span>
+            </div>
+            <div class="text-rose-200/80 truncate">${f.reason}</div>
+          </button>
+        `).join("");
+        failList.querySelectorAll(".fail-seed-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const sz = Number(btn.dataset.size), sd = Number(btn.dataset.seed);
+            setActiveSizePill(sz);
+            loadMap(sz, sd);
+            showToast(`Đã nạp Seed lỗi #${sd} (${MAP_CONFIGS[sz].label})`);
+          });
+        });
+      }
+
+      const top5 = allTop.sort((a, b) => b.score - a.score).slice(0, 5);
+      const topWrap = document.getElementById("stressTopWrap");
+      const topList = document.getElementById("stressTopList");
+      topWrap.classList.remove("hidden");
+      topList.innerHTML = top5.map((item, idx) => `
+        <button data-seed="${item.seed}" data-size="${item.size}" class="top-seed-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#161f2c] hover:bg-slate-800 border border-slate-700 text-[11px] font-mono transition">
+          <span class="text-amber-400 font-bold">#${idx + 1} · ${item.size}SQ · Seed ${item.seed}</span>
+          <span class="text-slate-300"><strong class="text-emerald-400">${item.score} (${item.grade})</strong> · ${item.ms}ms</span>
+        </button>
+      `).join("") || `<div class="text-[11px] text-rose-400">Không có seed đạt chuẩn.</div>`;
+
+      topList.querySelectorAll(".top-seed-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const sz = Number(btn.dataset.size), sd = Number(btn.dataset.seed);
+          setActiveSizePill(sz);
+          loadMap(sz, sd);
+          showToast(`Đã nạp Seed #${sd} (${MAP_CONFIGS[sz].label})`);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 7. EXPORTERS (SVG & SELF-CONTAINED ENGINE JSON)
+    // =========================================================================
+    function downloadBlob(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("btnExportSvg").addEventListener("click", () => {
+      if (!ui.map || !ui.map.validation.validated) return;
+      const clone = svg.cloneNode(true);
+      const cam = clone.querySelector("#camera-group");
+      if (cam) cam.removeAttribute("transform");
+      clone.querySelector("#layer-editor")?.remove();
+      const source = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+      downloadBlob(source, `dai_viet_v25_${ui.mapSize}sq_seed_${ui.seed}.svg`, "image/svg+xml;charset=utf-8");
+      showToast("Đã xuất file SVG sạch!");
+    });
+
+    document.getElementById("btnExportJson").addEventListener("click", () => {
+      const m = ui.map;
+      if (!m || !m.validation.validated) return;
+      const payload = {
+        generatorVersion: GENERATOR_VERSION,
+        seed: m.seed,
+        preset: m.cfg.id,
+        validated: m.validation.validated,
+        rules: {
+          crossbowWeights: { directLand: 1, bridgeOnly: 2, riverOnly: 2, maxCost: 2 },
+          capitalSafetyRange: 2,
+          neutralSCMinLandDist: 2
+        },
+        grid: {
+          rows: m.rows, cols: m.cols,
+          terrain: m.terrain,
+          provinceGrid: m.ownerGrid
+        },
+        provinces: m.provinces.map(p => ({
+          id: p.id, name: p.name, sc: p.sc, owner: p.owner, homeFaction: p.homeFaction,
+          relicClaimed: p.relicClaimed, cells: p.cells, centroid: p.pole
+        })),
+        factions: WARLORDS.slice(0, m.cfg.players).map(w => ({ id: w.id, name: w.name, domain: w.domain, color: w.color })),
+        edges: m.edges,
+        validationReport: {
+          tier1: m.validation.tier1,
+          tier2: m.validation.tier2,
+          tier3: {
+            pass: m.validation.tier3.pass,
+            score: m.validation.tier3.score,
+            grade: m.validation.tier3.grade,
+            capDegViolations: m.validation.tier3.capDegViolations,
+            enemySpread: m.validation.tier3.enemySpread,
+            minSC2: m.validation.tier3.minSC2,
+            maxSC2: m.validation.tier3.maxSC2,
+            minVoro: m.validation.tier3.minVoro,
+            isolatedByBridge: m.validation.tier3.isolatedByBridge
+          }
+        }
+      };
+      downloadBlob(JSON.stringify(payload, null, 2), `dai_viet_v25_${m.mapSize}sq_seed_${m.seed}.json`, "application/json;charset=utf-8");
+      showToast("Đã xuất JSON chuẩn Engine v2.5.0!");
+    });
+
+    // =========================================================================
+    // 8. UI EVENT BINDINGS & PAN/ZOOM
+    // =========================================================================
+    function setActiveSizePill(size) {
+      document.querySelectorAll(".size-tab").forEach(b => {
+        const active = Number(b.dataset.size) === size;
+        b.className = active
+          ? "size-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow"
+          : "size-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800";
+      });
+    }
+
+    document.querySelectorAll(".size-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const size = Number(btn.dataset.size);
+        setActiveSizePill(size);
+        ui.zoom = 1; ui.panX = 0; ui.panY = 0;
+        loadMap(size, MAP_CONFIGS[size].defaultSeed);
+      });
+    });
+
+    document.getElementById("btnRandom").addEventListener("click", () => {
+      const s = Math.floor(Math.random() * 9000) + 1000;
+      loadMap(ui.mapSize, s);
+      showToast(`Đã sinh bản đồ mới (Seed #${s})`);
+    });
+
+    document.getElementById("seedInput").addEventListener("change", (e) => {
+      loadMap(ui.mapSize, parseInt(e.target.value, 10) || 1000);
+    });
+
+    function renderRangeLegend() {
+      const box = document.getElementById("rangeLegend");
+      if (!box) return;
+      const item = (swatchClass, label) => `
+        <div class="flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm inline-block shrink-0 ${swatchClass}"></span>
+          <span>${label}</span>
+        </div>
+      `;
+      let rows = "";
+      if (ui.rangeAction === "seal") {
+        rows =
+          item("bg-amber-500/65 border-2 border-amber-500", "Vàng đậm = Tự thủ Kiên cố (+1 thủ cho chính ô đứng)") +
+          item("bg-sky-400/45 border border-dashed border-amber-400", "Xanh dương gạch vàng = Ô kề Bọc lót Kiên cố (+1 thủ)");
+      } else {
+        rows = item("bg-sky-400/45 border border-dashed border-amber-400", "Xanh dương gạch vàng = Ô mục tiêu hợp lệ");
+      }
+      rows += item("bg-white border-2 border-slate-900", "Viền trắng-đen = Tỉnh đang chọn");
+      box.innerHTML = rows;
+    }
+
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        ui.mode = btn.dataset.mode;
+        document.querySelectorAll(".mode-btn").forEach(b => {
+          const act = b.dataset.mode === ui.mode;
+          b.className = act
+            ? "mode-btn text-left px-2.5 py-2 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow"
+            : "mode-btn text-left px-2.5 py-2 rounded-lg text-xs font-bold transition bg-[#0b1016] text-slate-300 hover:bg-slate-800 border border-slate-800";
+        });
+        document.getElementById("subRange").classList.toggle("hidden", ui.mode !== "range");
+        document.getElementById("subBridge").classList.toggle("hidden", ui.mode !== "bridge");
+        if (ui.mode === "range") renderRangeLegend();
+        else ui.rangeOriginPid = null;
+        renderBoard();
+        if (ui.selectedPid && ui.map) {
+          renderInspector(ui.map.provinces.find(p => p.id === ui.selectedPid));
+        }
+      });
+    });
+
+    document.getElementById("rangeActionSelect").addEventListener("change", (e) => {
+      ui.rangeAction = e.target.value;
+      renderRangeLegend();
+      renderBoard();
+      if (ui.selectedPid && ui.map) {
+        renderInspector(ui.map.provinces.find(p => p.id === ui.selectedPid));
+      }
+    });
+
+    document.getElementById("rngCoast").addEventListener("input", (e) => {
+      ui.coastSmooth = Number(e.target.value) / 100;
+      document.getElementById("valCoast").textContent = `${e.target.value}%`;
+      renderBoard();
+    });
+
+    document.getElementById("chkGrid").addEventListener("change", (e) => { ui.showGrid = e.target.checked; renderBoard(); });
+    document.getElementById("chkGraph").addEventListener("change", (e) => { ui.showGraph = e.target.checked; renderBoard(); });
+    document.getElementById("chkNames").addEventListener("change", (e) => { ui.showNames = e.target.checked; renderBoard(); });
+    document.getElementById("chkCapThreat").addEventListener("change", (e) => { ui.showCapThreat = e.target.checked; renderBoard(); });
+    document.getElementById("chkScBuffer").addEventListener("change", (e) => { ui.showScBuffer = e.target.checked; renderBoard(); });
+    document.getElementById("btnCloseError").addEventListener("click", () => { document.getElementById("runtimeErrorBanner").classList.add("hidden"); });
+
+    // Right Sidebar Tabs
+    document.getElementById("tabAuditBtn").addEventListener("click", () => {
+      document.getElementById("tabAuditBtn").className = "py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950";
+      document.getElementById("tabStressBtn").className = "py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-800";
+      document.getElementById("tabAuditPanel").classList.remove("hidden");
+      document.getElementById("tabStressPanel").classList.add("hidden");
+      document.getElementById("tabStressPanel").classList.remove("flex");
+    });
+
+    document.getElementById("tabStressBtn").addEventListener("click", () => {
+      document.getElementById("tabStressBtn").className = "py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950";
+      document.getElementById("tabAuditBtn").className = "py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-800";
+      document.getElementById("tabAuditPanel").classList.add("hidden");
+      document.getElementById("tabStressPanel").classList.remove("hidden");
+      document.getElementById("tabStressPanel").classList.add("flex");
+    });
+
+    const appendStressTableRow = (tbody, res) => {
+      tbody.innerHTML += `
+        <tr>
+          <td class="py-1 pr-1 font-sans text-slate-200">${res.size}SQ</td>
+          <td class="py-1 px-1 text-center ${res.passRate === 100 ? "text-emerald-400" : "text-amber-400"} font-bold">${res.passRate}%</td>
+          <td class="py-1 px-1 text-center text-sky-400">${res.avgMs}</td>
+          <td class="py-1 px-1 text-center text-amber-300">${res.minScore}/${res.avgScore}/${res.maxScore}</td>
+          <td class="py-1 pl-1 text-center text-slate-300">${res.grades.S}/${res.grades.A}/${res.grades.B}/${res.grades.C}</td>
+        </tr>
+      `;
+    };
+
+    function setStressButtonsDisabled(disabled) {
+      for (const id of ["btnRunStress", "btnRunStressAll", "btnRunBenchmark15", "stressBaseSeed"]) {
+        const node = document.getElementById(id);
+        if (node) node.disabled = disabled;
+      }
+    }
+
+    document.getElementById("btnRunStress").addEventListener("click", async () => {
+      try {
+        setStressButtonsDisabled(true);
+        const baseSeed = parseInt(document.getElementById("stressBaseSeed").value, 10) || 1001;
+        document.getElementById("stressAllTableWrap").classList.add("hidden");
+        const res = await runStressTest(ui.mapSize, 20, baseSeed);
+        renderStressOutputs([res]);
+      } finally {
+        setStressButtonsDisabled(false);
+      }
+    });
+
+    document.getElementById("btnRunStressAll").addEventListener("click", async () => {
+      try {
+        setStressButtonsDisabled(true);
+        const baseSeed = parseInt(document.getElementById("stressBaseSeed").value, 10) || 1001;
+        const tbody = document.getElementById("stressAllTableBody");
+        tbody.innerHTML = "";
+        document.getElementById("stressAllTableWrap").classList.remove("hidden");
+        const allRes = [];
+        for (const sz of [5, 7, 12]) {
+          const res = await runStressTest(sz, 20, baseSeed);
+          allRes.push(res);
+          appendStressTableRow(tbody, res);
+        }
+        renderStressOutputs(allRes);
+      } finally {
+        setStressButtonsDisabled(false);
+      }
+    });
+
+    document.getElementById("btnRunBenchmark15").addEventListener("click", async () => {
+      try {
+        setStressButtonsDisabled(true);
+        const tbody = document.getElementById("stressAllTableBody");
+        tbody.innerHTML = "";
+        document.getElementById("stressAllTableWrap").classList.remove("hidden");
+        const allRes = [];
+        for (const sz of [5, 7, 12]) {
+          const res = await runStressTest(sz, FIXED_BENCHMARK_SEEDS.length, 0, FIXED_BENCHMARK_SEEDS);
+          allRes.push(res);
+          appendStressTableRow(tbody, res);
+        }
+        renderStressOutputs(allRes);
+        showToast("Đã hoàn thành Benchmark 15 Seed cố định!");
+      } finally {
+        setStressButtonsDisabled(false);
+      }
+    });
+
+    // Pan & Zoom
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      const mx = ((e.clientX - rect.left) / rect.width) * vb.width;
+      const my = ((e.clientY - rect.top) / rect.height) * vb.height;
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      const newZoom = Math.min(3.5, Math.max(0.6, ui.zoom * factor));
+      ui.panX = mx - (mx - ui.panX) * (newZoom / ui.zoom);
+      ui.panY = my - (my - ui.panY) * (newZoom / ui.zoom);
+      ui.zoom = newZoom;
+      updateCamera();
+    }, { passive: false });
+
+    svg.addEventListener("mousedown", (e) => {
+      ui.isPanning = false;
+      const startX = e.clientX, startY = e.clientY;
+      const origX = ui.panX, origY = ui.panY;
+      const rect = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      const onMove = (me) => {
+        const dx = ((me.clientX - startX) / rect.width) * vb.width;
+        const dy = ((me.clientY - startY) / rect.height) * vb.height;
+        if (Math.hypot(dx, dy) > 4) ui.isPanning = true;
+        ui.panX = origX + dx; ui.panY = origY + dy;
+        updateCamera();
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        setTimeout(() => { ui.isPanning = false; }, 20);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+
+    document.getElementById("btnZoomIn").addEventListener("click", () => { ui.zoom = Math.min(3.5, ui.zoom * 1.2); updateCamera(); });
+    document.getElementById("btnZoomOut").addEventListener("click", () => { ui.zoom = Math.max(0.6, ui.zoom / 1.2); updateCamera(); });
+    document.getElementById("btnZoomReset").addEventListener("click", () => { ui.zoom = 1; ui.panX = 0; ui.panY = 0; updateCamera(); });
+
+    // Initial Boot
+    renderRangeLegend();
+    loadMap(7, 1473);
+  </script>
+</body>
+</html>

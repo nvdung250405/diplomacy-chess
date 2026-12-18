@@ -1,0 +1,5 @@
+# Ownership theo phạm vi monorepo
+/docs/                @nvdung250405
+/packages/game-core/  @nvdung250405
+/apps/server/         @nvdung250405
+/apps/web/            @nvdung250405

@@ -1,0 +1,36 @@
+# 00 — Core Workflow & Contract Governance
+
+## 1. Nguồn sự thật (Single Source of Truth)
+
+Mọi thiết kế nghiệp vụ và hợp đồng kỹ thuật phải đối chiếu trực tiếp từ 4 tài liệu trong `docs/`:
+
+- `docs/gdd.md`: Luật chơi GDD v7.6 (2 Pha, Adjudicator 6 bước, Bảo vật, thắng/bế tắc/AFK, MatchConfig & 4 Preset).
+- `docs/architecture.md`: Kiến trúc 15 module, Ports & Adapters, Fog of Information, hợp đồng Socket.IO, lược đồ PostgreSQL.
+- `docs/openapi.yaml`: Hợp đồng REST API OpenAPI 3.1.0 và các schema/enum chuẩn.
+- `docs/wf.html`: Chuẩn thuật toán Map Generator Engine `2.5.0` (`MapSnapshotV25`).
+
+## 2. Khóa quyền ghi hợp đồng
+
+- **KHÔNG** tự ý chỉnh sửa `docs/*` hoặc `.agents/rules/*` khi đang implement feature hoặc bugfix.
+- Nếu phát hiện mâu thuẫn giữa yêu cầu mới và `docs/*`, hoặc thấy thiếu sót trong đặc tả, **dừng lại và báo người dùng xác nhận** trước khi sửa tài liệu hợp đồng.
+
+## 3. Quy trình làm việc bắt buộc
+
+1. **Đọc ngữ cảnh liên quan:** Kiểm tra mục tương ứng trong `docs/gdd.md`, `docs/architecture.md`, `docs/openapi.yaml` và các module chịu ảnh hưởng.
+2. **Lập kế hoạch ngắn:** Nếu thay đổi chạm **hơn 1 module** hoặc đụng tới schema/API/Socket event, lập kế hoạch ngắn rõ phạm vi trước khi viết code.
+3. **Viết code + Test song hành:** Mọi logic mới phải đi kèm test tương ứng (Vitest cho `game-core`/`server`, Playwright cho E2E `web`).
+4. **Chạy đủ 4 cổng kiểm định:** Trước khi kết thúc nhiệm vụ, chạy từ root:
+   - `pnpm lint`
+   - `pnpm typecheck`
+   - `pnpm test`
+   - `pnpm build`
+
+## 4. Giới hạn tự sửa & Xử lý tắc nghẽn
+
+- Chỉ tự sửa tối đa **2–3 vòng** nếu `lint` / `typecheck` / `test` / `build` báo lỗi.
+- Nếu sau 2–3 vòng vẫn kẹt, dừng việc thử-sai mù quáng; tổng hợp rõ **nguyên nhân gốc** và **đề xuất phương án xử lý** để người dùng quyết định.
+
+## 5. Quy ước Commit
+
+- Dùng **Conventional Commits**: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
+- Giữ commit nhỏ, tập trung theo từng vertical slice hoặc module rõ ràng.
