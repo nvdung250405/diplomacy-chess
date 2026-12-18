@@ -10,6 +10,13 @@ import {
   type AuthRepository,
 } from "./modules/auth/index.js";
 import {
+  DiplomacyChatService,
+  InMemoryChatRepository,
+  PgChatRepository,
+  attachChatSocketGateway,
+  type ChatRepository,
+} from "./modules/diplomacy-chat/index.js";
+import {
   InMemoryLobbyRepository,
   LobbyService,
   PgLobbyRepository,
@@ -26,10 +33,18 @@ import {
   type MatchRepository,
 } from "./modules/match-runtime/index.js";
 import {
+  InMemoryModerationRepository,
+  ModerationService,
+  PgModerationRepository,
+  registerModerationRoutes,
+  type ModerationRepository,
+} from "./modules/moderation/index.js";
+import {
   InMemoryMatchRepository,
   InMemoryMatchStore,
   PgMatchRepository,
   createDatabase,
+  registerReplayRoutes,
   type DatabaseConnection,
 } from "./modules/persistence-replay/index.js";
 import {
@@ -52,10 +67,13 @@ export interface BuildAppOptions {
   readonly authRepository?: AuthRepository;
   readonly lobbyRepository?: LobbyRepository;
   readonly matchRepository?: MatchRepository;
+  readonly chatRepository?: ChatRepository;
+  readonly moderationRepository?: ModerationRepository;
   readonly matchClock?: Clock;
   readonly chatMatchHook?: ChatMatchHook;
   readonly authRateLimit?: RateLimitConfig;
   readonly mapPreviewRateLimit?: RateLimitConfig;
+  readonly moderationRateLimit?: RateLimitConfig;
   readonly now?: () => number;
   readonly attachSocket?: boolean;
 }
@@ -83,11 +101,15 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   let authRepo: AuthRepository;
   let lobbyRepo: LobbyRepository;
   let matchRepo: MatchRepository;
+  let chatRepo: ChatRepository;
+  let moderationRepo: ModerationRepository;
 
   if (options.authRepository && options.lobbyRepository && options.matchRepository) {
     authRepo = options.authRepository;
     lobbyRepo = options.lobbyRepository;
     matchRepo = options.matchRepository;
+    chatRepo = options.chatRepository ?? new InMemoryChatRepository(now);
+    moderationRepo = options.moderationRepository ?? new InMemoryModerationRepository(now);
   } else if (
     !options.authRepository &&
     !options.lobbyRepository &&
@@ -98,6 +120,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     authRepo = new PgAuthRepository(dbConnection.db);
     lobbyRepo = new PgLobbyRepository(dbConnection.db);
     matchRepo = new PgMatchRepository(dbConnection.db);
+    chatRepo = options.chatRepository ?? new PgChatRepository(dbConnection.db);
+    moderationRepo = options.moderationRepository ?? new PgModerationRepository(dbConnection.db);
   } else {
     const sharedMatchStore = new InMemoryMatchStore();
     const inMemoryAuth = options.authRepository ?? new InMemoryAuthRepository();
@@ -105,15 +129,40 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     lobbyRepo =
       options.lobbyRepository ?? new InMemoryLobbyRepository(inMemoryAuth, now, sharedMatchStore);
     matchRepo = options.matchRepository ?? new InMemoryMatchRepository(sharedMatchStore);
+    chatRepo = options.chatRepository ?? new InMemoryChatRepository(now);
+    moderationRepo = options.moderationRepository ?? new InMemoryModerationRepository(now);
   }
 
   const tokenService = createTokenService(config, now);
   const authService = new AuthService(authRepo, tokenService, now);
+  const chatService = new DiplomacyChatService({
+    repository: chatRepo,
+  });
   const matchRuntimeService = new MatchRuntimeService({
     repository: matchRepo,
     clock: options.matchClock,
-    chatHook: options.chatMatchHook,
+    chatHook: options.chatMatchHook ?? chatService,
+    chatChannelsLoader: (matchId, viewerUserId) =>
+      chatService.listChannelsForViewer(matchId, viewerUserId),
   });
+  chatService.setMatchContextLoader(async (matchId) => {
+    const match = await matchRuntimeService.getMatchForChat(matchId);
+    if (!match) return null;
+    return {
+      matchId: match.matchId,
+      status: match.status,
+      currentRound: match.currentRound,
+      config: match.config,
+      provinceIds: new Set(match.mapSnapshot.provinces.map((p) => p.id)),
+      players: match.players.map((p) => ({
+        userId: p.userId,
+        username: p.username,
+        warlordId: p.warlordId,
+        status: p.status,
+      })),
+    };
+  });
+  const moderationService = new ModerationService(moderationRepo, matchRuntimeService, chatRepo);
   const lobbyService = new LobbyService(lobbyRepo, {
     now,
     onMatchStarted: async (context) => {
@@ -131,6 +180,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     options.mapPreviewRateLimit ?? { max: 30, windowMs: 60_000 },
     now,
   );
+  const moderationRateLimiter = new RateLimiter(
+    options.moderationRateLimit ?? { max: 10, windowMs: 60_000 },
+    now,
+  );
   const idempotencyStore = new IdempotencyStore(10 * 60 * 1000, now);
 
   app.get("/health", async () => {
@@ -143,10 +196,19 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   registerAuthRoutes(app, authService, authRateLimiter);
   registerLobbyRoutes(app, authService, lobbyService, mapPreviewRateLimiter, idempotencyStore);
   registerMatchRoutes(app, authService, matchRuntimeService);
+  registerReplayRoutes(app, authService, matchRuntimeService, matchRepo);
+  registerModerationRoutes(
+    app,
+    authService,
+    moderationService,
+    moderationRateLimiter,
+    idempotencyStore,
+  );
 
   if (options.attachSocket !== false) {
     const io = attachLobbySocketGateway(app, authService, lobbyService, config.corsOrigin);
     attachMatchSocketGateway(io, matchRuntimeService);
+    attachChatSocketGateway(io, chatService);
   }
 
   app.addHook("onClose", async () => {

@@ -75,7 +75,27 @@ export interface PersistedMatchRecord {
   readonly winnerWarlordIds: readonly WarlordId[];
   readonly finishReason: FinishReason | null;
   readonly finishedAt: Date | null;
+  readonly createdAt?: Date;
   readonly players: readonly PersistedMatchPlayerRecord[];
+}
+
+export interface PersistedRoundSnapshotRecord {
+  readonly roundNumber: number;
+  readonly startState: SerializedMatchState;
+  readonly resolution: RoundResolution;
+  readonly endState: SerializedMatchState;
+  readonly createdAt: Date;
+}
+
+export interface UserMatchHistoryItem {
+  readonly matchId: string;
+  readonly mapSize: MapSize;
+  readonly myWarlordId: WarlordId;
+  readonly status: MatchStatus;
+  readonly totalRounds: number;
+  readonly isWinner: boolean;
+  readonly createdAt: string;
+  readonly finishedAt: string | null;
 }
 
 export interface PersistedLockedOrderRecord {

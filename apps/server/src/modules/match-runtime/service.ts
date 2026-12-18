@@ -12,6 +12,7 @@ import {
   resolveOrders,
   validateBuildDisband,
   validatePath,
+  type ChatChannelSummary,
   type CityOwnershipState,
   type FinishReason,
   type MapSnapshotV25,
@@ -28,6 +29,7 @@ import {
 import {
   NoOpChatMatchHook,
   NoOpMatchBroadcaster,
+  type ChatChannelsLoader,
   type ChatMatchHook,
   type Clock,
   type MatchEventBroadcaster,
@@ -191,6 +193,7 @@ export interface MatchRuntimeServiceOptions {
   readonly broadcaster?: MatchEventBroadcaster;
   readonly clock?: Clock;
   readonly chatHook?: ChatMatchHook;
+  readonly chatChannelsLoader?: ChatChannelsLoader;
 }
 
 export class MatchRuntimeService {
@@ -198,6 +201,7 @@ export class MatchRuntimeService {
   private broadcaster: MatchEventBroadcaster;
   private readonly clock: Clock;
   private chatHook: ChatMatchHook;
+  private chatChannelsLoader: ChatChannelsLoader | null;
 
   private readonly activeMatches = new Map<string, FullMatchRuntimeState>();
   private readonly timers = new Map<string, TimerHandle>();
@@ -207,6 +211,7 @@ export class MatchRuntimeService {
     this.broadcaster = options.broadcaster ?? new NoOpMatchBroadcaster();
     this.clock = options.clock ?? new SystemClock();
     this.chatHook = options.chatHook ?? new NoOpChatMatchHook();
+    this.chatChannelsLoader = options.chatChannelsLoader ?? null;
   }
 
   public setBroadcaster(broadcaster: MatchEventBroadcaster): void {
@@ -215,6 +220,18 @@ export class MatchRuntimeService {
 
   public setChatHook(chatHook: ChatMatchHook): void {
     this.chatHook = chatHook;
+  }
+
+  public setChatChannelsLoader(loader: ChatChannelsLoader): void {
+    this.chatChannelsLoader = loader;
+  }
+
+  private async loadChatChannels(
+    matchId: string,
+    viewerUserId: string,
+  ): Promise<readonly ChatChannelSummary[]> {
+    if (!this.chatChannelsLoader) return [];
+    return this.chatChannelsLoader(matchId, viewerUserId);
   }
 
   public dispose(): void {
@@ -452,7 +469,14 @@ export class MatchRuntimeService {
       throw new MatchRuntimeError(404, "ERR_NOT_FOUND", `Match '${matchId}' not found.`);
     }
 
-    const hydrated = this.hydrateFromPersistedRecord(persisted);
+    const snapshots = await this.repo.listRoundSnapshots(matchId);
+    const latestSnap = snapshots.length > 0 ? snapshots[snapshots.length - 1] : undefined;
+
+    const hydrated = this.hydrateFromPersistedRecord(
+      persisted,
+      latestSnap?.endState ?? null,
+      latestSnap?.resolution ?? null,
+    );
     if (hydrated.status === "ACTIVE") {
       this.activeMatches.set(hydrated.matchId, hydrated);
     }
@@ -485,7 +509,8 @@ export class MatchRuntimeService {
   ): Promise<PlayerScopedMatchState> {
     const match = await this.getOrLoadMatch(matchId);
     this.assertMember(match, viewerUserId);
-    return projectPlayerScopedState(match, viewerUserId, this.clock.now());
+    const chatChannels = await this.loadChatChannels(matchId, viewerUserId);
+    return projectPlayerScopedState(match, viewerUserId, this.clock.now(), chatChannels);
   }
 
   public async getMatchMap(matchId: string, viewerUserId: string): Promise<MapSnapshotV25> {
@@ -494,25 +519,47 @@ export class MatchRuntimeService {
     return match.mapSnapshot;
   }
 
+  public async getMatchForChat(matchId: string): Promise<FullMatchRuntimeState | null> {
+    try {
+      return await this.getOrLoadMatch(matchId);
+    } catch (error) {
+      if (error instanceof MatchRuntimeError && error.code === "ERR_NOT_FOUND") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  public async getMatchForMember(
+    matchId: string,
+    viewerUserId: string,
+  ): Promise<{ readonly match: FullMatchRuntimeState; readonly viewer: MatchPlayerRuntime }> {
+    const match = await this.getOrLoadMatch(matchId);
+    const viewer = this.assertMember(match, viewerUserId);
+    return { match, viewer };
+  }
+
   public getRuntimeSnapshotForTest(matchId: string): FullMatchRuntimeState | null {
     return this.activeMatches.get(matchId) ?? null;
   }
 
-  private emitMatchStateToAllUsers(match: FullMatchRuntimeState): void {
+  private async emitMatchStateToAllUsers(match: FullMatchRuntimeState): Promise<void> {
     const nowMs = this.clock.now();
     for (const player of match.players) {
-      const scoped = projectPlayerScopedState(match, player.userId, nowMs);
+      const chatChannels = await this.loadChatChannels(match.matchId, player.userId);
+      const scoped = projectPlayerScopedState(match, player.userId, nowMs, chatChannels);
       this.broadcaster.emitMatchStateToUser(match.matchId, player.userId, scoped);
     }
   }
 
-  private emitPhaseChangedToAllUsers(match: FullMatchRuntimeState): void {
+  private async emitPhaseChangedToAllUsers(match: FullMatchRuntimeState): Promise<void> {
     const nowMs = this.clock.now();
     const serverTime = new Date(nowMs).toISOString();
     const phaseEndsAt = match.phaseEndsAt ? match.phaseEndsAt.toISOString() : null;
 
     for (const player of match.players) {
-      const state = projectPlayerScopedState(match, player.userId, nowMs);
+      const chatChannels = await this.loadChatChannels(match.matchId, player.userId);
+      const state = projectPlayerScopedState(match, player.userId, nowMs, chatChannels);
       this.broadcaster.emitPhaseChangedToUser(match.matchId, player.userId, {
         matchId: match.matchId,
         round: match.currentRound,
@@ -672,7 +719,8 @@ export class MatchRuntimeService {
     match.draftOrdersByWarlord.set(player.warlordId, authoritativeOrders);
     match.savedInRoundWarlords.add(player.warlordId);
 
-    return projectPlayerScopedState(match, userId, this.clock.now());
+    const chatChannels = await this.loadChatChannels(matchId, userId);
+    return projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
   }
 
   public async lockOrders(
@@ -824,7 +872,7 @@ export class MatchRuntimeService {
       return { finished: true };
     }
 
-    this.emitMatchStateToAllUsers(match);
+    await this.emitMatchStateToAllUsers(match);
     return { finished: false };
   }
 
@@ -888,7 +936,17 @@ export class MatchRuntimeService {
       }
     }
 
-    this.emitMatchStateToAllUsers(match);
+    if (match.currentPhase === "PHASE_2_BUILD_DISBAND") {
+      const needing = computePlayersRequiringBuild(match);
+      const allSubmitted = needing.every((p) => match.buildSubmissions.has(p.warlordId));
+      if (allSubmitted) {
+        this.clearTimer(match.matchId);
+        await this.finalizeBuildDisbandPhase(match.matchId);
+        return { finished: false };
+      }
+    }
+
+    await this.emitMatchStateToAllUsers(match);
     return { finished: false };
   }
 
@@ -1050,7 +1108,7 @@ export class MatchRuntimeService {
         });
 
         this.emitResolvedToAllUsers(match, roundNumber, resolved.resolution);
-        this.emitPhaseChangedToAllUsers(match);
+        await this.emitPhaseChangedToAllUsers(match);
 
         this.scheduleTimer(match.matchId, phase2Ms, async () => {
           await this.finalizeBuildDisbandPhase(match.matchId);
@@ -1075,7 +1133,7 @@ export class MatchRuntimeService {
         });
 
         this.emitResolvedToAllUsers(match, roundNumber, resolved.resolution);
-        this.emitPhaseChangedToAllUsers(match);
+        await this.emitPhaseChangedToAllUsers(match);
 
         if (phase1Ms !== null) {
           this.scheduleTimer(match.matchId, phase1Ms, async () => {
@@ -1187,7 +1245,7 @@ export class MatchRuntimeService {
         latestState: serializeMatchState(match),
       });
 
-      this.emitPhaseChangedToAllUsers(match);
+      await this.emitPhaseChangedToAllUsers(match);
 
       if (phase1Ms !== null) {
         this.scheduleTimer(match.matchId, phase1Ms, async () => {

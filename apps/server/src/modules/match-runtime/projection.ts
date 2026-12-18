@@ -4,6 +4,7 @@ import {
   evaluateAfkStatus,
   getPendingBuildDelta,
   getVoteDrawThreshold,
+  type ChatChannelSummary,
   type CoreGameState,
   type FactionPublicSummary,
   type MatchConfig,
@@ -115,6 +116,7 @@ export function projectPlayerScopedState(
   match: FullMatchRuntimeState,
   viewerUserId: string,
   nowMs: number,
+  chatChannels: readonly ChatChannelSummary[] = [],
 ): PlayerScopedMatchState {
   const viewer = match.players.find((p) => p.userId === viewerUserId) ?? null;
   const viewerRole: ViewerRole = viewer && viewer.status === "ALIVE" ? "PLAYER" : "SPECTATOR";
@@ -221,7 +223,12 @@ export function projectPlayerScopedState(
     cities,
     dynamicRelicDrops: match.dynamicRelicDrops.map((d) => ({ ...d })),
     factions,
-    chatChannels: [],
+    chatChannels: chatChannels.map((ch) => ({
+      channelId: ch.channelId,
+      channelType: ch.channelType,
+      memberWarlordIds: [...ch.memberWarlordIds],
+      unreadCount: ch.unreadCount,
+    })),
     lastRoundResolution: match.lastRoundResolution
       ? projectRoundResolutionForViewer(
           match.lastRoundResolution,

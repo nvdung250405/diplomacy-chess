@@ -1,5 +1,5 @@
 import type { Order, RelicType, WarlordId } from "@diplomacy-chess/game-core";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type {
   MatchRepository,
   PersistMatchFinishedInput,
@@ -11,7 +11,9 @@ import type {
   PersistedMatchPlayerRecord,
   PersistedMatchRecord,
   PersistedMatchRecoveryBundle,
+  PersistedRoundSnapshotRecord,
   SerializedMatchState,
+  UserMatchHistoryItem,
 } from "../match-runtime/types.js";
 import type { AppDatabase } from "./db.js";
 import {
@@ -87,6 +89,7 @@ export class PgMatchRepository implements MatchRepository {
         winnerWarlordsJson: matches.winnerWarlordsJson,
         finishReason: matches.finishReason,
         finishedAt: matches.finishedAt,
+        createdAt: matches.createdAt,
       })
       .from(matches)
       .innerJoin(rooms, eq(matches.roomId, rooms.id))
@@ -113,6 +116,7 @@ export class PgMatchRepository implements MatchRepository {
       winnerWarlordIds: row.winnerWarlordsJson,
       finishReason: row.finishReason,
       finishedAt: row.finishedAt,
+      createdAt: row.createdAt,
       players: playersByMatch.get(row.id) ?? [],
     };
   }
@@ -136,6 +140,7 @@ export class PgMatchRepository implements MatchRepository {
         winnerWarlordsJson: matches.winnerWarlordsJson,
         finishReason: matches.finishReason,
         finishedAt: matches.finishedAt,
+        createdAt: matches.createdAt,
       })
       .from(matches)
       .innerJoin(rooms, eq(matches.roomId, rooms.id))
@@ -367,5 +372,88 @@ export class PgMatchRepository implements MatchRepository {
         }
       }
     });
+  }
+
+  public async listRoundSnapshots(
+    matchId: string,
+  ): Promise<readonly PersistedRoundSnapshotRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(roundSnapshots)
+      .where(eq(roundSnapshots.matchId, matchId))
+      .orderBy(asc(roundSnapshots.roundNumber));
+
+    return rows.map((row) => ({
+      roundNumber: row.roundNumber,
+      startState: row.startStateJson as unknown as SerializedMatchState,
+      resolution: row.resolutionJson,
+      endState: row.endStateJson as unknown as SerializedMatchState,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  public async findRoundSnapshot(
+    matchId: string,
+    roundNumber: number,
+  ): Promise<PersistedRoundSnapshotRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(roundSnapshots)
+      .where(and(eq(roundSnapshots.matchId, matchId), eq(roundSnapshots.roundNumber, roundNumber)))
+      .limit(1);
+
+    if (!row) return null;
+    return {
+      roundNumber: row.roundNumber,
+      startState: row.startStateJson as unknown as SerializedMatchState,
+      resolution: row.resolutionJson,
+      endState: row.endStateJson as unknown as SerializedMatchState,
+      createdAt: row.createdAt,
+    };
+  }
+
+  public async listMatchesByUser(
+    userId: string,
+    page: number,
+    limit: number,
+  ): Promise<{ readonly items: readonly UserMatchHistoryItem[]; readonly total: number }> {
+    const [countRow] = await this.db
+      .select({ total: count() })
+      .from(matchPlayers)
+      .where(eq(matchPlayers.userId, userId));
+
+    const total = Number(countRow?.total ?? 0);
+    const offset = (page - 1) * limit;
+
+    const rows = await this.db
+      .select({
+        matchId: matches.id,
+        mapSize: matches.mapSize,
+        myWarlordId: matchPlayers.warlordId,
+        status: matches.status,
+        currentRound: matches.currentRound,
+        winnerWarlordsJson: matches.winnerWarlordsJson,
+        createdAt: matches.createdAt,
+        finishedAt: matches.finishedAt,
+      })
+      .from(matchPlayers)
+      .innerJoin(matches, eq(matchPlayers.matchId, matches.id))
+      .where(eq(matchPlayers.userId, userId))
+      .orderBy(desc(matches.createdAt), desc(matches.id))
+      .limit(limit)
+      .offset(offset);
+
+    const items: UserMatchHistoryItem[] = rows.map((row) => ({
+      matchId: row.matchId,
+      mapSize: row.mapSize,
+      myWarlordId: row.myWarlordId,
+      status: row.status,
+      totalRounds: row.currentRound,
+      isWinner: row.winnerWarlordsJson.includes(row.myWarlordId),
+      createdAt: row.createdAt.toISOString(),
+      finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+    }));
+
+    return { items, total };
   }
 }

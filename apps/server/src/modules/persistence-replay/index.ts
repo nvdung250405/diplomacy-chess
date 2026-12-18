@@ -4,3 +4,4 @@ export * from "./schema.js";
 export * from "./db.js";
 export * from "./in-memory-match-repository.js";
 export * from "./pg-match-repository.js";
+export * from "./routes.js";
