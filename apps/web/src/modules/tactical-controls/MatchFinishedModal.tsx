@@ -5,9 +5,14 @@ import { getFinishReasonLabel } from "./helpers.js";
 export interface MatchFinishedModalProps {
   readonly payload: MatchFinishedSocketPayload;
   readonly onReturnToLobby: () => void;
+  readonly onViewReplay?: () => void;
 }
 
-export function MatchFinishedModal({ payload, onReturnToLobby }: MatchFinishedModalProps) {
+export function MatchFinishedModal({
+  payload,
+  onReturnToLobby,
+  onViewReplay,
+}: MatchFinishedModalProps) {
   const identityByWarlord = new Map(
     payload.revealedIdentities.map((item) => [item.warlordId, item.username]),
   );
@@ -68,7 +73,16 @@ export function MatchFinishedModal({ payload, onReturnToLobby }: MatchFinishedMo
           </div>
         </div>
 
-        <div className="mt-5 flex justify-center">
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          {onViewReplay && (
+            <button
+              type="button"
+              onClick={onViewReplay}
+              className="rounded-xl border border-amber-500/70 bg-amber-500/15 px-5 py-2.5 text-sm font-bold text-amber-200 hover:bg-amber-500/25"
+            >
+              Xem Full Replay
+            </button>
+          )}
           <button
             type="button"
             onClick={onReturnToLobby}

@@ -5,6 +5,7 @@ import {
   type MapSnapshotV25,
   type OrderInput,
   type PlayerScopedMatchState,
+  type WarlordId,
 } from "@diplomacy-chess/game-core";
 import { useMemo, useState } from "react";
 import { getActionLabel, getRelicLabel } from "./helpers.js";
@@ -26,6 +27,8 @@ export interface TacticalSidebarProps {
   readonly onVoteDraw: (accept: boolean) => void;
   readonly onSurrender: () => void;
   readonly onToggleLastRoundOverlay: (show: boolean) => void;
+  readonly onOpenReplay?: () => void;
+  readonly onReportFaction?: (warlordId: WarlordId, displayName: string) => void;
 }
 
 export function TacticalSidebar({
@@ -45,6 +48,8 @@ export function TacticalSidebar({
   onVoteDraw,
   onSurrender,
   onToggleLastRoundOverlay,
+  onOpenReplay,
+  onReportFaction,
 }: TacticalSidebarProps) {
   const [confirmSurrender, setConfirmSurrender] = useState(false);
 
@@ -232,18 +237,29 @@ export function TacticalSidebar({
 
       {/* Last Round Resolution Toggle */}
       {matchState.lastRoundResolution && (
-        <button
-          type="button"
-          onClick={() => onToggleLastRoundOverlay(!showLastRoundOverlay)}
-          className={`rounded-xl border px-3 py-2 text-left font-medium transition ${
-            showLastRoundOverlay
-              ? "border-amber-500 bg-amber-500/20 text-amber-200"
-              : "border-slate-800 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
-          }`}
-        >
-          {showLastRoundOverlay ? "✓ Đang xem" : "Xem"} lớp kết quả vòng{" "}
-          {matchState.lastRoundResolution.roundNumber}
-        </button>
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => onToggleLastRoundOverlay(!showLastRoundOverlay)}
+            className={`rounded-xl border px-3 py-2 text-left font-medium transition ${
+              showLastRoundOverlay
+                ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                : "border-slate-800 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
+            }`}
+          >
+            {showLastRoundOverlay ? "✓ Đang xem" : "Xem"} lớp kết quả vòng{" "}
+            {matchState.lastRoundResolution.roundNumber}
+          </button>
+          {onOpenReplay && (
+            <button
+              type="button"
+              onClick={onOpenReplay}
+              className="rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-left text-[11px] font-medium text-amber-200 hover:bg-slate-800"
+            >
+              ⟲ Duyệt Replay các vòng trước
+            </button>
+          )}
+        </div>
       )}
 
       {/* Relic Bag summary */}
@@ -297,9 +313,21 @@ export function TacticalSidebar({
                       {faction.displayName}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-amber-300">
-                    {faction.cityCount} thành / {faction.unitCount} quân
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] text-amber-300">
+                      {faction.cityCount} thành / {faction.unitCount} quân
+                    </span>
+                    {onReportFaction && faction.warlordId !== matchState.myWarlordId && (
+                      <button
+                        type="button"
+                        onClick={() => onReportFaction(faction.warlordId, faction.displayName)}
+                        className="rounded px-1 text-[10px] text-slate-500 hover:bg-rose-950 hover:text-rose-300"
+                        title="Báo cáo sứ quân này"
+                      >
+                        ⚑
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
                   <span>{faction.status}</span>

@@ -6,15 +6,23 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useLobbyStore } from "../stores/lobby-store.js";
+import { MatchHistoryPanel } from "./MatchHistoryPanel.js";
 
 const PRESET_IDS: readonly PresetId[] = ["STANDARD", "BLITZ", "GRAND_12", "CLASSIC"];
 
 export interface LobbyViewProps {
   readonly onOpenUpgradeModal: () => void;
   readonly onEnterRoom: (roomCode: string) => void;
+  readonly onResumeMatch?: (matchId: string) => void;
+  readonly onOpenReplay?: (matchId: string) => void;
 }
 
-export function LobbyView({ onOpenUpgradeModal, onEnterRoom }: LobbyViewProps) {
+export function LobbyView({
+  onOpenUpgradeModal,
+  onEnterRoom,
+  onResumeMatch,
+  onOpenReplay,
+}: LobbyViewProps) {
   const { user, logout } = useAuthStore();
   const {
     presets,
@@ -194,6 +202,13 @@ export function LobbyView({ onOpenUpgradeModal, onEnterRoom }: LobbyViewProps) {
               </div>
             )}
           </div>
+
+          {onResumeMatch && onOpenReplay && (
+            <MatchHistoryPanel
+              onResumeMatch={onResumeMatch}
+              onOpenReplay={onOpenReplay}
+            />
+          )}
         </section>
 
         {/* Right: Create room with 4 Presets */}

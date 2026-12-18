@@ -1,22 +1,29 @@
 import {
   MapSnapshotV25Schema,
   PlayerScopedMatchStateSchema,
+  RoundResolutionSchema,
   type ErrorCode,
   type MapSize,
   type MapSnapshotV25,
   type PlayerScopedMatchState,
   type RoomStatus,
+  type RoundResolution,
 } from "@diplomacy-chess/game-core";
 import type {
   ApiErrorBody,
   AuthResponse,
   CreateRoomBody,
+  FullMatchReplay,
   LeaveRoomResponse,
   MapPresetsResponse,
+  ModerationReportRequest,
+  ModerationReportResponse,
   RoomDetail,
   RoomListResponse,
+  RoundSummaryListResponse,
   StartMatchResponse,
   UpdateRoomConfigBody,
+  UserMatchHistoryResponse,
   UserProfile,
 } from "./types.js";
 
@@ -310,6 +317,50 @@ export class ApiClient {
     const parsed = MapSnapshotV25Schema.parse(raw);
     this.matchMapCache.set(matchId, parsed);
     return parsed;
+  }
+
+  // --- Replay & Match History ---
+  public listMatchRounds(matchId: string): Promise<RoundSummaryListResponse> {
+    return this.request<RoundSummaryListResponse>(
+      `/api/v1/matches/${encodeURIComponent(matchId)}/rounds`,
+    );
+  }
+
+  public async getMatchRoundDetail(matchId: string, roundNumber: number): Promise<RoundResolution> {
+    const raw = await this.request<unknown>(
+      `/api/v1/matches/${encodeURIComponent(matchId)}/rounds/${encodeURIComponent(String(roundNumber))}`,
+    );
+    return RoundResolutionSchema.parse(raw);
+  }
+
+  public getMatchReplay(matchId: string): Promise<FullMatchReplay> {
+    return this.request<FullMatchReplay>(
+      `/api/v1/matches/${encodeURIComponent(matchId)}/replay`,
+    );
+  }
+
+  public listMyMatches(page = 1, limit = 10): Promise<UserMatchHistoryResponse> {
+    const qs = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+    });
+    return this.request<UserMatchHistoryResponse>(`/api/v1/users/me/matches?${qs.toString()}`);
+  }
+
+  // --- Moderation ---
+  public submitModerationReport(
+    matchId: string,
+    body: ModerationReportRequest,
+    idempotencyKey?: string,
+  ): Promise<ModerationReportResponse> {
+    return this.request<ModerationReportResponse>(
+      `/api/v1/matches/${encodeURIComponent(matchId)}/reports`,
+      {
+        method: "POST",
+        body,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      },
+    );
   }
 }
 
