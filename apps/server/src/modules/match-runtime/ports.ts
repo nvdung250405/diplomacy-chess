@@ -1,4 +1,5 @@
 import type {
+  ChatChannelSummary,
   FinishReason,
   Order,
   PhaseType,
@@ -12,7 +13,9 @@ import type {
   PersistedMatchPlayerRecord,
   PersistedMatchRecord,
   PersistedMatchRecoveryBundle,
+  PersistedRoundSnapshotRecord,
   SerializedMatchState,
+  UserMatchHistoryItem,
 } from "./types.js";
 
 export type TimerHandle = unknown;
@@ -71,7 +74,22 @@ export interface MatchRepository {
   persistRoundTransition(input: PersistRoundTransitionInput): Promise<void>;
   persistMatchPhaseUpdate(input: PersistMatchPhaseUpdateInput): Promise<void>;
   persistMatchFinished(input: PersistMatchFinishedInput): Promise<void>;
+  listRoundSnapshots(matchId: string): Promise<readonly PersistedRoundSnapshotRecord[]>;
+  findRoundSnapshot(
+    matchId: string,
+    roundNumber: number,
+  ): Promise<PersistedRoundSnapshotRecord | null>;
+  listMatchesByUser(
+    userId: string,
+    page: number,
+    limit: number,
+  ): Promise<{ readonly items: readonly UserMatchHistoryItem[]; readonly total: number }>;
 }
+
+export type ChatChannelsLoader = (
+  matchId: string,
+  viewerUserId: string,
+) => Promise<readonly ChatChannelSummary[]>;
 
 export interface OrderLockProgressPayload {
   readonly round: number;

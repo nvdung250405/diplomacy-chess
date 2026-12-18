@@ -23,6 +23,10 @@ function matchFactionRoom(matchId: string, warlordId: WarlordId): string {
   return `match:${matchId}:faction:${warlordId}`;
 }
 
+function matchAliveRoom(matchId: string): string {
+  return `match:${matchId}:alive`;
+}
+
 function matchSpectatorsRoom(matchId: string): string {
   return `match:${matchId}:spectators`;
 }
@@ -154,8 +158,10 @@ export function attachMatchSocketGateway(
         await socket.join(matchUserRoom(parsed.data.matchId, user.userId));
         if (state.viewerRole === "PLAYER" && state.myWarlordId !== null) {
           await socket.join(matchFactionRoom(parsed.data.matchId, state.myWarlordId));
+          await socket.join(matchAliveRoom(parsed.data.matchId));
           await socket.leave(matchSpectatorsRoom(parsed.data.matchId));
         } else {
+          await socket.leave(matchAliveRoom(parsed.data.matchId));
           await socket.join(matchSpectatorsRoom(parsed.data.matchId));
         }
         socket.emit("match:state", state);

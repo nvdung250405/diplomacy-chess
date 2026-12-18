@@ -236,6 +236,7 @@ export class InMemoryLobbyRepository implements LobbyRepository {
         winnerWarlordIds: [],
         finishReason: null,
         finishedAt: null,
+        createdAt: new Date(this.now()),
         players: persistedPlayers,
       });
     }

@@ -10,7 +10,9 @@ import type {
   PersistedLockedOrderRecord,
   PersistedMatchRecord,
   PersistedMatchRecoveryBundle,
+  PersistedRoundSnapshotRecord,
   SerializedMatchState,
+  UserMatchHistoryItem,
 } from "../match-runtime/types.js";
 
 export interface StoredSnapshotRecord {
@@ -181,5 +183,60 @@ export class InMemoryMatchRepository implements MatchRepository {
         }
       }
     }
+  }
+
+  public async listRoundSnapshots(
+    matchId: string,
+  ): Promise<readonly PersistedRoundSnapshotRecord[]> {
+    const snapshots = this.store.snapshotsByMatchId.get(matchId) ?? [];
+    return [...snapshots]
+      .sort((a, b) => a.roundNumber - b.roundNumber)
+      .map((snap) => structuredClone(snap));
+  }
+
+  public async findRoundSnapshot(
+    matchId: string,
+    roundNumber: number,
+  ): Promise<PersistedRoundSnapshotRecord | null> {
+    const snapshots = this.store.snapshotsByMatchId.get(matchId) ?? [];
+    const found = snapshots.find((s) => s.roundNumber === roundNumber);
+    return found ? structuredClone(found) : null;
+  }
+
+  public async listMatchesByUser(
+    userId: string,
+    page: number,
+    limit: number,
+  ): Promise<{ readonly items: readonly UserMatchHistoryItem[]; readonly total: number }> {
+    const rows: Array<{ sortMs: number; item: UserMatchHistoryItem }> = [];
+
+    for (const match of this.store.matches.values()) {
+      const player = match.players.find((p) => p.userId === userId);
+      if (!player) continue;
+
+      const createdAtDate = match.createdAt ?? new Date(0);
+      const snapshots = this.store.snapshotsByMatchId.get(match.id) ?? [];
+      const totalRounds = Math.max(match.currentRound, snapshots.length);
+
+      rows.push({
+        sortMs: createdAtDate.getTime(),
+        item: {
+          matchId: match.id,
+          mapSize: match.mapSize,
+          myWarlordId: player.warlordId,
+          status: match.status,
+          totalRounds,
+          isWinner: match.winnerWarlordIds.includes(player.warlordId),
+          createdAt: createdAtDate.toISOString(),
+          finishedAt: match.finishedAt ? match.finishedAt.toISOString() : null,
+        },
+      });
+    }
+
+    rows.sort((a, b) => b.sortMs - a.sortMs || b.item.matchId.localeCompare(a.item.matchId));
+    const total = rows.length;
+    const offset = (page - 1) * limit;
+    const items = rows.slice(offset, offset + limit).map((r) => r.item);
+    return { items, total };
   }
 }
