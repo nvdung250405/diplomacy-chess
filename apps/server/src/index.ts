@@ -5,6 +5,7 @@ const config = loadServerConfig();
 
 async function start(): Promise<void> {
   const app = buildApp({ config });
+  await app.matchRuntime.recoverActiveMatches();
   await app.listen({ port: config.port, host: config.host });
 }
 

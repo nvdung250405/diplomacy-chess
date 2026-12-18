@@ -1,0 +1,371 @@
+import type { Order, RelicType, WarlordId } from "@diplomacy-chess/game-core";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import type {
+  MatchRepository,
+  PersistMatchFinishedInput,
+  PersistMatchPhaseUpdateInput,
+  PersistRoundTransitionInput,
+  UpsertLockedOrdersInput,
+} from "../match-runtime/ports.js";
+import type {
+  PersistedMatchPlayerRecord,
+  PersistedMatchRecord,
+  PersistedMatchRecoveryBundle,
+  SerializedMatchState,
+} from "../match-runtime/types.js";
+import type { AppDatabase } from "./db.js";
+import {
+  matches,
+  matchPlayers,
+  rooms,
+  roundOrders,
+  roundSnapshots,
+  users,
+} from "./schema.js";
+
+export class PgMatchRepository implements MatchRepository {
+  private readonly db: AppDatabase;
+
+  constructor(db: AppDatabase) {
+    this.db = db;
+  }
+
+  private async loadPlayersByMatchIds(
+    matchIds: readonly string[],
+  ): Promise<Map<string, PersistedMatchPlayerRecord[]>> {
+    const grouped = new Map<string, PersistedMatchPlayerRecord[]>();
+    if (matchIds.length === 0) return grouped;
+
+    const rows = await this.db
+      .select({
+        matchId: matchPlayers.matchId,
+        userId: matchPlayers.userId,
+        username: users.username,
+        warlordId: matchPlayers.warlordId,
+        status: matchPlayers.status,
+        relicBagJson: matchPlayers.relicBagJson,
+        consecutiveAfkRounds: matchPlayers.consecutiveAfkRounds,
+        isHost: matchPlayers.isHost,
+      })
+      .from(matchPlayers)
+      .innerJoin(users, eq(matchPlayers.userId, users.id))
+      .where(inArray(matchPlayers.matchId, [...matchIds]));
+
+    for (const row of rows) {
+      const list = grouped.get(row.matchId) ?? [];
+      list.push({
+        userId: row.userId,
+        username: row.username,
+        warlordId: row.warlordId,
+        status: row.status,
+        relicBag: row.relicBagJson,
+        consecutiveAfkRounds: row.consecutiveAfkRounds,
+        isHost: row.isHost,
+      });
+      grouped.set(row.matchId, list);
+    }
+
+    return grouped;
+  }
+
+  public async findMatchById(matchId: string): Promise<PersistedMatchRecord | null> {
+    const [row] = await this.db
+      .select({
+        id: matches.id,
+        roomId: matches.roomId,
+        roomCode: rooms.roomCode,
+        status: matches.status,
+        currentRound: matches.currentRound,
+        currentPhase: matches.currentPhase,
+        phaseEndsAt: matches.phaseEndsAt,
+        mapSize: matches.mapSize,
+        mapSeed: matches.mapSeed,
+        rngSeed: matches.rngSeed,
+        configJson: matches.configJson,
+        mapSnapshotJson: matches.mapSnapshotJson,
+        stalemateCounter: matches.stalemateCounter,
+        winnerWarlordsJson: matches.winnerWarlordsJson,
+        finishReason: matches.finishReason,
+        finishedAt: matches.finishedAt,
+      })
+      .from(matches)
+      .innerJoin(rooms, eq(matches.roomId, rooms.id))
+      .where(eq(matches.id, matchId))
+      .limit(1);
+
+    if (!row) return null;
+
+    const playersByMatch = await this.loadPlayersByMatchIds([row.id]);
+    return {
+      id: row.id,
+      roomId: row.roomId,
+      roomCode: row.roomCode,
+      status: row.status,
+      currentRound: row.currentRound,
+      currentPhase: row.currentPhase,
+      phaseEndsAt: row.phaseEndsAt,
+      mapSize: row.mapSize,
+      mapSeed: row.mapSeed,
+      rngSeed: row.rngSeed,
+      config: row.configJson,
+      mapSnapshot: row.mapSnapshotJson,
+      stalemateCounter: row.stalemateCounter,
+      winnerWarlordIds: row.winnerWarlordsJson,
+      finishReason: row.finishReason,
+      finishedAt: row.finishedAt,
+      players: playersByMatch.get(row.id) ?? [],
+    };
+  }
+
+  public async listActiveMatchesForRecovery(): Promise<readonly PersistedMatchRecoveryBundle[]> {
+    const activeRows = await this.db
+      .select({
+        id: matches.id,
+        roomId: matches.roomId,
+        roomCode: rooms.roomCode,
+        status: matches.status,
+        currentRound: matches.currentRound,
+        currentPhase: matches.currentPhase,
+        phaseEndsAt: matches.phaseEndsAt,
+        mapSize: matches.mapSize,
+        mapSeed: matches.mapSeed,
+        rngSeed: matches.rngSeed,
+        configJson: matches.configJson,
+        mapSnapshotJson: matches.mapSnapshotJson,
+        stalemateCounter: matches.stalemateCounter,
+        winnerWarlordsJson: matches.winnerWarlordsJson,
+        finishReason: matches.finishReason,
+        finishedAt: matches.finishedAt,
+      })
+      .from(matches)
+      .innerJoin(rooms, eq(matches.roomId, rooms.id))
+      .where(eq(matches.status, "ACTIVE"));
+
+    if (activeRows.length === 0) return [];
+
+    const matchIds = activeRows.map((r) => r.id);
+    const playersByMatch = await this.loadPlayersByMatchIds(matchIds);
+
+    const bundles: PersistedMatchRecoveryBundle[] = [];
+    for (const row of activeRows) {
+      const [latestSnap] = await this.db
+        .select()
+        .from(roundSnapshots)
+        .where(eq(roundSnapshots.matchId, row.id))
+        .orderBy(desc(roundSnapshots.roundNumber))
+        .limit(1);
+
+      const lockedRows = await this.db
+        .select()
+        .from(roundOrders)
+        .where(
+          and(
+            eq(roundOrders.matchId, row.id),
+            eq(roundOrders.roundNumber, row.currentRound),
+            isNotNull(roundOrders.lockedAt),
+          ),
+        );
+
+      bundles.push({
+        match: {
+          id: row.id,
+          roomId: row.roomId,
+          roomCode: row.roomCode,
+          status: row.status,
+          currentRound: row.currentRound,
+          currentPhase: row.currentPhase,
+          phaseEndsAt: row.phaseEndsAt,
+          mapSize: row.mapSize,
+          mapSeed: row.mapSeed,
+          rngSeed: row.rngSeed,
+          config: row.configJson,
+          mapSnapshot: row.mapSnapshotJson,
+          stalemateCounter: row.stalemateCounter,
+          winnerWarlordIds: row.winnerWarlordsJson,
+          finishReason: row.finishReason,
+          finishedAt: row.finishedAt,
+          players: playersByMatch.get(row.id) ?? [],
+        },
+        latestSnapshot: latestSnap
+          ? {
+              roundNumber: latestSnap.roundNumber,
+              endState: latestSnap.endStateJson as unknown as SerializedMatchState,
+              resolution: latestSnap.resolutionJson,
+            }
+          : null,
+        lockedOrdersForCurrentRound: lockedRows.map((lo) => ({
+          roundNumber: lo.roundNumber,
+          warlordId: lo.warlordId,
+          orders: lo.ordersJson as Order[],
+          lockedAt: lo.lockedAt,
+          wasAfk: lo.wasAfk,
+        })),
+      });
+    }
+
+    return bundles;
+  }
+
+  public async upsertLockedOrders(input: UpsertLockedOrdersInput): Promise<void> {
+    await this.db
+      .insert(roundOrders)
+      .values({
+        matchId: input.matchId,
+        roundNumber: input.roundNumber,
+        warlordId: input.warlordId,
+        ordersJson: [...input.orders],
+        lockedAt: input.lockedAt,
+        wasAfk: input.wasAfk ?? false,
+      })
+      .onConflictDoUpdate({
+        target: [roundOrders.matchId, roundOrders.roundNumber, roundOrders.warlordId],
+        set: {
+          ordersJson: [...input.orders],
+          lockedAt: input.lockedAt,
+          wasAfk: input.wasAfk ?? false,
+        },
+      });
+  }
+
+  public async persistRoundTransition(input: PersistRoundTransitionInput): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(roundSnapshots)
+        .values({
+          matchId: input.matchId,
+          roundNumber: input.roundNumber,
+          startStateJson: input.startState as unknown as Record<string, unknown>,
+          resolutionJson: input.resolution,
+          endStateJson: input.endState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoUpdate({
+          target: [roundSnapshots.matchId, roundSnapshots.roundNumber],
+          set: {
+            startStateJson: input.startState as unknown as Record<string, unknown>,
+            resolutionJson: input.resolution,
+            endStateJson: input.endState as unknown as Record<string, unknown>,
+          },
+        });
+
+      await tx
+        .update(matches)
+        .set({
+          currentRound: input.nextRound,
+          currentPhase: input.nextPhase,
+          phaseEndsAt: input.phaseEndsAt,
+          stalemateCounter: input.stalemateCounter,
+        })
+        .where(eq(matches.id, input.matchId));
+
+      for (const player of input.players) {
+        await tx
+          .update(matchPlayers)
+          .set({
+            status: player.status,
+            relicBagJson: [...player.relicBag] as RelicType[],
+            consecutiveAfkRounds: player.consecutiveAfkRounds,
+          })
+          .where(
+            and(
+              eq(matchPlayers.matchId, input.matchId),
+              eq(matchPlayers.warlordId, player.warlordId as WarlordId),
+            ),
+          );
+      }
+    });
+  }
+
+  public async persistMatchPhaseUpdate(input: PersistMatchPhaseUpdateInput): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(matches)
+        .set({
+          currentRound: input.currentRound,
+          currentPhase: input.currentPhase,
+          phaseEndsAt: input.phaseEndsAt,
+        })
+        .where(eq(matches.id, input.matchId));
+
+      for (const player of input.players) {
+        await tx
+          .update(matchPlayers)
+          .set({
+            status: player.status,
+            relicBagJson: [...player.relicBag] as RelicType[],
+            consecutiveAfkRounds: player.consecutiveAfkRounds,
+          })
+          .where(
+            and(
+              eq(matchPlayers.matchId, input.matchId),
+              eq(matchPlayers.warlordId, player.warlordId as WarlordId),
+            ),
+          );
+      }
+
+      if (input.latestState) {
+        const [latest] = await tx
+          .select({ id: roundSnapshots.id })
+          .from(roundSnapshots)
+          .where(eq(roundSnapshots.matchId, input.matchId))
+          .orderBy(desc(roundSnapshots.roundNumber))
+          .limit(1);
+        if (latest) {
+          await tx
+            .update(roundSnapshots)
+            .set({
+              endStateJson: input.latestState as unknown as Record<string, unknown>,
+            })
+            .where(eq(roundSnapshots.id, latest.id));
+        }
+      }
+    });
+  }
+
+  public async persistMatchFinished(input: PersistMatchFinishedInput): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(matches)
+        .set({
+          status: input.status,
+          finishReason: input.finishReason,
+          winnerWarlordsJson: [...input.winnerWarlordIds],
+          finishedAt: input.finishedAt,
+          phaseEndsAt: null,
+        })
+        .where(eq(matches.id, input.matchId));
+
+      for (const player of input.players) {
+        await tx
+          .update(matchPlayers)
+          .set({
+            status: player.status,
+            relicBagJson: [...player.relicBag] as RelicType[],
+            consecutiveAfkRounds: player.consecutiveAfkRounds,
+          })
+          .where(
+            and(
+              eq(matchPlayers.matchId, input.matchId),
+              eq(matchPlayers.warlordId, player.warlordId as WarlordId),
+            ),
+          );
+      }
+
+      if (input.finalState) {
+        const [latest] = await tx
+          .select({ id: roundSnapshots.id })
+          .from(roundSnapshots)
+          .where(eq(roundSnapshots.matchId, input.matchId))
+          .orderBy(desc(roundSnapshots.roundNumber))
+          .limit(1);
+        if (latest) {
+          await tx
+            .update(roundSnapshots)
+            .set({
+              endStateJson: input.finalState as unknown as Record<string, unknown>,
+            })
+            .where(eq(roundSnapshots.id, latest.id));
+        }
+      }
+    });
+  }
+}
