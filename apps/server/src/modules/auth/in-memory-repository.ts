@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AppError } from "../../shared/errors.js";
 import type {
   AuthRepository,
   CreateRefreshTokenInput,
@@ -27,9 +28,18 @@ export class InMemoryAuthRepository implements AuthRepository {
   }
 
   public async createUser(input: CreateUserInput): Promise<UserRecord> {
+    const normalizedEmail = input.email ? input.email.toLowerCase() : null;
+    if (normalizedEmail !== null) {
+      for (const existing of this.users.values()) {
+        if (existing.email !== null && existing.email.toLowerCase() === normalizedEmail) {
+          throw new AppError(409, "ERR_CONFLICT", "An account with this email already exists.");
+        }
+      }
+    }
+
     const record: UserRecord = {
       id: randomUUID(),
-      email: input.email ? input.email.toLowerCase() : null,
+      email: normalizedEmail,
       username: input.username,
       passwordHash: input.passwordHash,
       isGuest: input.isGuest,
@@ -43,9 +53,16 @@ export class InMemoryAuthRepository implements AuthRepository {
     const existing = this.users.get(input.userId);
     if (!existing) return null;
 
+    const normalizedEmail = input.email.toLowerCase();
+    for (const user of this.users.values()) {
+      if (user.id !== input.userId && user.email !== null && user.email.toLowerCase() === normalizedEmail) {
+        throw new AppError(409, "ERR_CONFLICT", "An account with this email already exists.");
+      }
+    }
+
     const updated: UserRecord = {
       ...existing,
-      email: input.email.toLowerCase(),
+      email: normalizedEmail,
       username: input.username,
       passwordHash: input.passwordHash,
       isGuest: false,

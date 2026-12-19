@@ -228,24 +228,37 @@ export class DiplomacyChatService implements ChatMatchHook {
     const viewer = context.players.find((p) => p.userId === viewerUserId);
     if (!viewer) return [];
 
-    // Ensure root channels exist lazily if a match was recovered before onMatchStarted ran
-    await this.repo.ensureChannel({
-      matchId,
-      channelType: "PUBLIC",
-      memberKey: PUBLIC_MEMBER_KEY,
-      memberWarlords: [],
-    });
-    await this.repo.ensureChannel({
-      matchId,
-      channelType: "SPECTATOR",
-      memberKey: SPECTATOR_MEMBER_KEY,
-      memberWarlords: [],
-    });
-
     const channels = await this.repo.listChannelsByMatch(matchId);
     return channels
       .filter((ch) => this.canViewerAccessChannel(ch, viewer, context))
       .map(toChannelSummary);
+  }
+
+  public async listChannelsForViewers(
+    matchId: string,
+    viewerUserIds: readonly string[],
+  ): Promise<Map<string, ChatChannelSummary[]>> {
+    const result = new Map<string, ChatChannelSummary[]>();
+    if (viewerUserIds.length === 0) return result;
+
+    const context = await this.requireMatchContext(matchId);
+    const channels = await this.repo.listChannelsByMatch(matchId);
+
+    for (const viewerUserId of viewerUserIds) {
+      const viewer = context.players.find((p) => p.userId === viewerUserId);
+      if (!viewer) {
+        result.set(viewerUserId, []);
+        continue;
+      }
+      result.set(
+        viewerUserId,
+        channels
+          .filter((ch) => this.canViewerAccessChannel(ch, viewer, context))
+          .map(toChannelSummary),
+      );
+    }
+
+    return result;
   }
 
   public async sendPublicMessage(

@@ -9,14 +9,39 @@ export interface StoredIdempotencyResponse {
   readonly expiresAtMs: number;
 }
 
+const DEFAULT_MAX_ENTRIES = 10_000;
+
 export class IdempotencyStore {
   private readonly entries = new Map<string, StoredIdempotencyResponse>();
   private readonly ttlMs: number;
+  private readonly maxEntries: number;
   private readonly now: () => number;
 
-  constructor(ttlMs: number = 10 * 60 * 1000, now: () => number = () => Date.now()) {
+  constructor(
+    ttlMs: number = 10 * 60 * 1000,
+    now: () => number = () => Date.now(),
+    maxEntries: number = DEFAULT_MAX_ENTRIES,
+  ) {
     this.ttlMs = ttlMs;
     this.now = now;
+    this.maxEntries = Math.max(1, maxEntries);
+  }
+
+  private prune(currentMs: number): void {
+    for (const [key, entry] of this.entries.entries()) {
+      if (currentMs >= entry.expiresAtMs) {
+        this.entries.delete(key);
+      }
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.entries.delete(oldestKey);
+    }
+  }
+
+  public getSize(): number {
+    return this.entries.size;
   }
 
   public parseHeaderKey(rawHeader: string | string[] | undefined): string | null {
@@ -67,11 +92,15 @@ export class IdempotencyStore {
     statusCode: number,
     body: unknown,
   ): void {
+    const currentMs = this.now();
     const composite = this.buildCompositeKey(userId, method, url, key);
+    if (!this.entries.has(composite) && this.entries.size >= this.maxEntries) {
+      this.prune(currentMs);
+    }
     this.entries.set(composite, {
       statusCode,
       body,
-      expiresAtMs: this.now() + this.ttlMs,
+      expiresAtMs: currentMs + this.ttlMs,
     });
   }
 }

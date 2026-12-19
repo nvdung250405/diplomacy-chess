@@ -17,16 +17,11 @@ import {
 } from "../../apps/server/src/modules/persistence-replay/db.js";
 import { runMigrations } from "../../apps/server/src/modules/persistence-replay/migrate.js";
 import { PgMatchRepository } from "../../apps/server/src/modules/persistence-replay/pg-match-repository.js";
+import { AppError } from "../../apps/server/src/shared/errors.js";
 
 const STAGING_DATABASE_URL =
   process.env.STAGING_DATABASE_URL ??
   "postgresql://postgres:postgres@localhost:54329/diplomacy_staging";
-
-function isUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const record = error as { code?: string; cause?: { code?: string } };
-  return record.code === "23505" || record.cause?.code === "23505";
-}
 
 describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
   let connection: DatabaseConnection;
@@ -85,7 +80,7 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
     expect(upgraded?.isGuest).toBe(false);
     expect(upgraded?.email).toBe(email.toLowerCase());
 
-    // Duplicate email must be rejected by PostgreSQL partial unique index
+    // Duplicate email must be rejected by PostgreSQL partial unique index and mapped to 409 ERR_CONFLICT
     let duplicateError: unknown = null;
     try {
       await authRepo.createUser({
@@ -97,7 +92,9 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
     } catch (error) {
       duplicateError = error;
     }
-    expect(isUniqueViolation(duplicateError)).toBe(true);
+    expect(duplicateError).toBeInstanceOf(AppError);
+    expect((duplicateError as AppError).statusCode).toBe(409);
+    expect((duplicateError as AppError).code).toBe("ERR_CONFLICT");
 
     // Refresh token creation, lookup, and revocation
     const tokenHash = `hash_${randomUUID()}`;
@@ -356,5 +353,24 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
 
     const reports = await moderationRepo.listReportsByMatch(started.matchId);
     expect(reports.some((r) => r.id === report.id)).toBe(true);
+
+    // 5. Verify migration 0001 hardening indexes exist on PostgreSQL 16
+    const indexResult = await connection.pool.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])`,
+      [
+        [
+          "chat_messages_match_id_idx",
+          "match_players_user_id_idx",
+          "matches_room_id_idx",
+          "moderation_reports_match_id_idx",
+        ],
+      ],
+    );
+    expect(indexResult.rows.map((r) => r.indexname).sort()).toEqual([
+      "chat_messages_match_id_idx",
+      "match_players_user_id_idx",
+      "matches_room_id_idx",
+      "moderation_reports_match_id_idx",
+    ]);
   });
 });

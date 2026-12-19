@@ -141,6 +141,7 @@ export const matches = pgTable(
   (table) => [
     index("matches_status_idx").on(table.status),
     index("matches_created_at_desc_idx").on(table.createdAt.desc()),
+    index("matches_room_id_idx").on(table.roomId),
   ],
 );
 
@@ -164,6 +165,7 @@ export const matchPlayers = pgTable(
   (table) => [
     uniqueIndex("match_players_match_warlord_unique_idx").on(table.matchId, table.warlordId),
     uniqueIndex("match_players_match_user_unique_idx").on(table.matchId, table.userId),
+    index("match_players_user_id_idx").on(table.userId),
   ],
 );
 
@@ -247,7 +249,10 @@ export const chatMessages = pgTable(
     mentionedProvincesJson: jsonb("mentioned_provinces_json").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("chat_messages_channel_created_at_idx").on(table.channelId, table.createdAt)],
+  (table) => [
+    index("chat_messages_channel_created_at_idx").on(table.channelId, table.createdAt),
+    index("chat_messages_match_id_idx").on(table.matchId),
+  ],
 );
 
 // 11. moderation_reports
@@ -274,5 +279,8 @@ export const moderationReports = pgTable(
       .default("PENDING"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("moderation_reports_status_created_at_idx").on(table.status, table.createdAt)],
+  (table) => [
+    index("moderation_reports_status_created_at_idx").on(table.status, table.createdAt),
+    index("moderation_reports_match_id_idx").on(table.matchId),
+  ],
 );

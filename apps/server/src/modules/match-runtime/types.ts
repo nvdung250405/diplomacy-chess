@@ -26,7 +26,9 @@ export type MatchSocketErrorCode =
   | "ERR_CHAT_DISABLED"
   | "ERR_FORBIDDEN_SPECTATOR"
   | "ERR_FORCE_ADVANCE_NOT_ALLOWED"
-  | "ERR_FORBIDDEN";
+  | "ERR_FORBIDDEN"
+  | "ERR_RATE_LIMITED"
+  | "ERR_INTERNAL";
 
 export interface MatchPlayerRuntime {
   readonly userId: string;

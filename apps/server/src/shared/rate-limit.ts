@@ -4,7 +4,10 @@ import { AppError } from "./errors.js";
 export interface RateLimitConfig {
   readonly max: number;
   readonly windowMs: number;
+  readonly maxEntries?: number;
 }
+
+const DEFAULT_MAX_ENTRIES = 10_000;
 
 interface BucketEntry {
   count: number;
@@ -22,11 +25,30 @@ export interface RateLimitResult {
 export class RateLimiter {
   private readonly buckets = new Map<string, BucketEntry>();
   private readonly config: RateLimitConfig;
+  private readonly maxEntries: number;
   private readonly now: () => number;
 
   constructor(config: RateLimitConfig, now: () => number = () => Date.now()) {
     this.config = config;
+    this.maxEntries = Math.max(1, config.maxEntries ?? DEFAULT_MAX_ENTRIES);
     this.now = now;
+  }
+
+  private prune(currentMs: number): void {
+    for (const [key, entry] of this.buckets.entries()) {
+      if (currentMs >= entry.resetAtMs) {
+        this.buckets.delete(key);
+      }
+    }
+    while (this.buckets.size >= this.maxEntries) {
+      const oldestKey = this.buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.buckets.delete(oldestKey);
+    }
+  }
+
+  public getSize(): number {
+    return this.buckets.size;
   }
 
   public consume(key: string): RateLimitResult {
@@ -35,6 +57,9 @@ export class RateLimiter {
 
     let entry: BucketEntry;
     if (!existing || currentMs >= existing.resetAtMs) {
+      if (!existing && this.buckets.size >= this.maxEntries) {
+        this.prune(currentMs);
+      }
       entry = {
         count: 0,
         resetAtMs: currentMs + this.config.windowMs,

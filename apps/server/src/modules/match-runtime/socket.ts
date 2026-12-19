@@ -1,6 +1,8 @@
 import type { PlayerScopedMatchState, WarlordId } from "@diplomacy-chess/game-core";
+import type { FastifyBaseLogger } from "fastify";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { z } from "zod";
+import { RateLimiter, type RateLimitConfig } from "../../shared/rate-limit.js";
 import type { AuthenticatedUser } from "../auth/index.js";
 import type {
   MatchEventBroadcaster,
@@ -119,21 +121,43 @@ function emitSocketError(socket: Socket, code: MatchSocketErrorCode, message: st
   socket.emit("socket:error", { code, message });
 }
 
-function handleRuntimeError(socket: Socket, error: unknown): void {
+function handleRuntimeError(
+  socket: Socket,
+  error: unknown,
+  logger?: FastifyBaseLogger,
+): void {
   if (error instanceof MatchRuntimeError) {
     emitSocketError(socket, error.code, error.message);
     return;
   }
-  const message = error instanceof Error ? error.message : "Unexpected match runtime error.";
-  emitSocketError(socket, "ERR_NOT_FOUND", message);
+  if (logger) {
+    logger.error({ err: error }, "Unhandled match socket error");
+  } else {
+    console.error("[match-socket] Unhandled error:", error);
+  }
+  emitSocketError(socket, "ERR_INTERNAL", "Internal server error.");
+}
+
+export interface MatchSocketGatewayOptions {
+  readonly logger?: FastifyBaseLogger;
+  readonly draftSaveRateLimit?: RateLimitConfig;
+  readonly orderLockRateLimit?: RateLimitConfig;
 }
 
 export function attachMatchSocketGateway(
   io: SocketIOServer,
   matchRuntimeService: MatchRuntimeService,
+  options: MatchSocketGatewayOptions = {},
 ): void {
   const broadcaster = new SocketMatchBroadcaster(io);
   matchRuntimeService.setBroadcaster(broadcaster);
+  const logger = options.logger;
+  const draftSaveLimiter = new RateLimiter(
+    options.draftSaveRateLimit ?? { max: 60, windowMs: 10_000 },
+  );
+  const orderLockLimiter = new RateLimiter(
+    options.orderLockRateLimit ?? { max: 20, windowMs: 10_000 },
+  );
 
   io.on("connection", (socket) => {
     socket.on("match:sync", async (rawPayload: unknown) => {
@@ -166,7 +190,7 @@ export function attachMatchSocketGateway(
         }
         socket.emit("match:state", state);
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -174,6 +198,11 @@ export function attachMatchSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitSocketError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!draftSaveLimiter.consume(`order:draft:save:${user.userId}`).allowed) {
+        emitSocketError(socket, "ERR_RATE_LIMITED", "Too many order draft updates. Please slow down.");
         return;
       }
 
@@ -192,7 +221,7 @@ export function attachMatchSocketGateway(
         );
         socket.emit("match:state", state);
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -200,6 +229,11 @@ export function attachMatchSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitSocketError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!orderLockLimiter.consume(`order:lock:${user.userId}`).allowed) {
+        emitSocketError(socket, "ERR_RATE_LIMITED", "Too many order lock requests. Please slow down.");
         return;
       }
 
@@ -216,7 +250,7 @@ export function attachMatchSocketGateway(
           parsed.data.round,
         );
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -240,7 +274,7 @@ export function attachMatchSocketGateway(
           parsed.data.round,
         );
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -268,7 +302,7 @@ export function attachMatchSocketGateway(
           parsed.data.round,
         );
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -293,7 +327,7 @@ export function attachMatchSocketGateway(
           parsed.data.provinceIds,
         );
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -318,7 +352,7 @@ export function attachMatchSocketGateway(
           parsed.data.accept,
         );
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
 
@@ -338,7 +372,7 @@ export function attachMatchSocketGateway(
       try {
         await matchRuntimeService.surrender(parsed.data.matchId, user.userId);
       } catch (error) {
-        handleRuntimeError(socket, error);
+        handleRuntimeError(socket, error, logger);
       }
     });
   });

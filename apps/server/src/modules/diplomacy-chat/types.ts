@@ -14,7 +14,9 @@ export type ChatSocketErrorCode =
   | "ERR_FORBIDDEN_SPECTATOR"
   | "ERR_CHAT_DISABLED"
   | "ERR_CHANNEL_LIMIT"
-  | "ERR_VALIDATION";
+  | "ERR_VALIDATION"
+  | "ERR_RATE_LIMITED"
+  | "ERR_INTERNAL";
 
 export interface ChatChannelRecord {
   readonly id: string;

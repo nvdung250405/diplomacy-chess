@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { AppError, isPgUniqueViolation } from "../../shared/errors.js";
 import type { AppDatabase } from "../persistence-replay/db.js";
 import { refreshTokens, users } from "../persistence-replay/schema.js";
 import type {
@@ -32,33 +33,47 @@ export class PgAuthRepository implements AuthRepository {
   }
 
   public async createUser(input: CreateUserInput): Promise<UserRecord> {
-    const [row] = await this.db
-      .insert(users)
-      .values({
-        email: input.email ? input.email.toLowerCase() : null,
-        username: input.username,
-        passwordHash: input.passwordHash,
-        isGuest: input.isGuest,
-      })
-      .returning();
-    if (!row) {
-      throw new Error("Failed to insert user record.");
+    try {
+      const [row] = await this.db
+        .insert(users)
+        .values({
+          email: input.email ? input.email.toLowerCase() : null,
+          username: input.username,
+          passwordHash: input.passwordHash,
+          isGuest: input.isGuest,
+        })
+        .returning();
+      if (!row) {
+        throw new Error("Failed to insert user record.");
+      }
+      return row;
+    } catch (error) {
+      if (isPgUniqueViolation(error)) {
+        throw new AppError(409, "ERR_CONFLICT", "An account with this email already exists.");
+      }
+      throw error;
     }
-    return row;
   }
 
   public async upgradeGuestUser(input: UpgradeGuestUserInput): Promise<UserRecord | null> {
-    const [row] = await this.db
-      .update(users)
-      .set({
-        email: input.email.toLowerCase(),
-        username: input.username,
-        passwordHash: input.passwordHash,
-        isGuest: false,
-      })
-      .where(eq(users.id, input.userId))
-      .returning();
-    return row ?? null;
+    try {
+      const [row] = await this.db
+        .update(users)
+        .set({
+          email: input.email.toLowerCase(),
+          username: input.username,
+          passwordHash: input.passwordHash,
+          isGuest: false,
+        })
+        .where(eq(users.id, input.userId))
+        .returning();
+      return row ?? null;
+    } catch (error) {
+      if (isPgUniqueViolation(error)) {
+        throw new AppError(409, "ERR_CONFLICT", "An account with this email already exists.");
+      }
+      throw error;
+    }
   }
 
   public async createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord> {

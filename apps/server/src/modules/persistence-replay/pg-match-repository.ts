@@ -1,5 +1,5 @@
 import type { Order, RelicType, WarlordId } from "@diplomacy-chess/game-core";
-import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import type {
   MatchRepository,
   PersistMatchFinishedInput,
@@ -151,27 +151,42 @@ export class PgMatchRepository implements MatchRepository {
     const matchIds = activeRows.map((r) => r.id);
     const playersByMatch = await this.loadPlayersByMatchIds(matchIds);
 
-    const bundles: PersistedMatchRecoveryBundle[] = [];
-    for (const row of activeRows) {
-      const [latestSnap] = await this.db
-        .select()
-        .from(roundSnapshots)
-        .where(eq(roundSnapshots.matchId, row.id))
-        .orderBy(desc(roundSnapshots.roundNumber))
-        .limit(1);
+    const latestSnapshotRows = await this.db
+      .selectDistinctOn([roundSnapshots.matchId], {
+        matchId: roundSnapshots.matchId,
+        roundNumber: roundSnapshots.roundNumber,
+        endStateJson: roundSnapshots.endStateJson,
+        resolutionJson: roundSnapshots.resolutionJson,
+      })
+      .from(roundSnapshots)
+      .where(inArray(roundSnapshots.matchId, matchIds))
+      .orderBy(roundSnapshots.matchId, desc(roundSnapshots.roundNumber));
 
-      const lockedRows = await this.db
-        .select()
-        .from(roundOrders)
-        .where(
-          and(
-            eq(roundOrders.matchId, row.id),
-            eq(roundOrders.roundNumber, row.currentRound),
-            isNotNull(roundOrders.lockedAt),
-          ),
-        );
+    const latestSnapshotByMatch = new Map<string, (typeof latestSnapshotRows)[number]>();
+    for (const snap of latestSnapshotRows) {
+      latestSnapshotByMatch.set(snap.matchId, snap);
+    }
 
-      bundles.push({
+    const matchRoundPairs = activeRows.map((row) =>
+      and(eq(roundOrders.matchId, row.id), eq(roundOrders.roundNumber, row.currentRound)),
+    );
+    const lockedRowsAll = await this.db
+      .select()
+      .from(roundOrders)
+      .where(and(isNotNull(roundOrders.lockedAt), or(...matchRoundPairs)));
+
+    const lockedByMatch = new Map<string, (typeof lockedRowsAll)[number][]>();
+    for (const lo of lockedRowsAll) {
+      const list = lockedByMatch.get(lo.matchId) ?? [];
+      list.push(lo);
+      lockedByMatch.set(lo.matchId, list);
+    }
+
+    const bundles: PersistedMatchRecoveryBundle[] = activeRows.map((row) => {
+      const latestSnap = latestSnapshotByMatch.get(row.id);
+      const lockedRows = lockedByMatch.get(row.id) ?? [];
+
+      return {
         match: {
           id: row.id,
           roomId: row.roomId,
@@ -205,8 +220,8 @@ export class PgMatchRepository implements MatchRepository {
           lockedAt: lo.lockedAt,
           wasAfk: lo.wasAfk,
         })),
-      });
-    }
+      };
+    });
 
     return bundles;
   }

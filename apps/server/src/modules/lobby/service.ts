@@ -271,18 +271,29 @@ export class LobbyService {
     const preset: PresetId = input.preset ?? "STANDARD";
     const config = resolveConfigStrict(preset, input.config);
     const mapSeed = input.seed ?? MAP_SIZE_SPECS[config.mapSize].defaultSeed;
-    const roomCode = await this.generateUniqueRoomCode();
 
-    const created = await this.repo.createRoomWithHost({
-      roomCode,
-      hostUserId: user.userId,
-      isPublic: input.isPublic,
-      preset,
-      mapSeed,
-      config,
-    });
+    const maxAttempts = 5;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const roomCode = await this.generateUniqueRoomCode();
+      try {
+        const created = await this.repo.createRoomWithHost({
+          roomCode,
+          hostUserId: user.userId,
+          isPublic: input.isPublic,
+          preset,
+          mapSeed,
+          config,
+        });
+        return toRoomDetailDto(created);
+      } catch (error) {
+        if (error instanceof AppError && error.code === "ERR_CONFLICT" && attempt < maxAttempts) {
+          continue;
+        }
+        throw error;
+      }
+    }
 
-    return toRoomDetailDto(created);
+    throw new AppError(409, "ERR_CONFLICT", "Unable to allocate a unique room code.");
   }
 
   private async getRoomOrThrow(roomCode: string): Promise<RoomWithMembers> {
@@ -302,6 +313,20 @@ export class LobbyService {
     const found = await this.repo.findRoomByCode(roomCode);
     if (!found) return null;
     return toRoomStatePayload(found);
+  }
+
+  public async getRoomJoinContext(roomCode: string): Promise<{
+    readonly isPublic: boolean;
+    readonly memberUserIds: readonly string[];
+    readonly state: RoomStateEventPayload;
+  } | null> {
+    const found = await this.repo.findRoomByCode(roomCode);
+    if (!found) return null;
+    return {
+      isPublic: found.room.isPublic,
+      memberUserIds: found.members.map((m) => m.userId),
+      state: toRoomStatePayload(found),
+    };
   }
 
   public async updateRoomConfig(
@@ -364,10 +389,7 @@ export class LobbyService {
       return toRoomDetailDto(current);
     }
 
-    if (current.members.length >= current.room.config.mapSize) {
-      throw new AppError(409, "ERR_ROOM_FULL", "Room has reached maximum player capacity.");
-    }
-
+    // Repository atomically enforces status === "OPEN" and members.length < mapSize (no TOCTOU)
     const updated = await this.repo.addRoomMember(current.room.id, user.userId);
     if (!updated) {
       throw new AppError(404, "ERR_NOT_FOUND", `Room '${roomCode}' not found.`);

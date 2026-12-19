@@ -74,9 +74,13 @@ export interface BuildAppOptions {
   readonly authRateLimit?: RateLimitConfig;
   readonly mapPreviewRateLimit?: RateLimitConfig;
   readonly moderationRateLimit?: RateLimitConfig;
+  readonly finishedMatchEvictionTtlMs?: number;
+  readonly logger?: boolean;
   readonly now?: () => number;
   readonly attachSocket?: boolean;
 }
+
+const READINESS_TIMEOUT_MS = 2_000;
 
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const baseConfig = loadServerConfig();
@@ -85,9 +89,23 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     ...options.config,
   };
   const now = options.now ?? (() => Date.now());
+  const isTestEnv = config.nodeEnv === "test" || process.env.VITEST === "true";
+  const loggerConfig =
+    options.logger === false || (options.logger === undefined && isTestEnv)
+      ? false
+      : {
+          level: process.env.LOG_LEVEL ?? "info",
+          redact: [
+            "req.headers.authorization",
+            "*.password",
+            "*.refreshToken",
+            "*.accessToken",
+          ],
+        };
 
   const app = Fastify({
-    logger: false,
+    trustProxy: config.trustProxy,
+    logger: loggerConfig,
   });
 
   registerErrorHandler(app);
@@ -116,7 +134,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     !options.matchRepository &&
     config.databaseUrl
   ) {
-    dbConnection = createDatabase(config.databaseUrl);
+    dbConnection = createDatabase(config.databaseUrl, {
+      onPoolError: (err) => {
+        app.log.error({ err }, "PostgreSQL pool idle client error");
+      },
+    });
     authRepo = new PgAuthRepository(dbConnection.db);
     lobbyRepo = new PgLobbyRepository(dbConnection.db);
     matchRepo = new PgMatchRepository(dbConnection.db);
@@ -144,6 +166,9 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     chatHook: options.chatMatchHook ?? chatService,
     chatChannelsLoader: (matchId, viewerUserId) =>
       chatService.listChannelsForViewer(matchId, viewerUserId),
+    batchChatChannelsLoader: (matchId, viewerUserIds) =>
+      chatService.listChannelsForViewers(matchId, viewerUserIds),
+    finishedMatchEvictionTtlMs: options.finishedMatchEvictionTtlMs,
   });
   chatService.setMatchContextLoader(async (matchId) => {
     const match = await matchRuntimeService.getMatchForChat(matchId);
@@ -193,6 +218,41 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     };
   });
 
+  app.get("/ready", async (request, reply) => {
+    if (!dbConnection) {
+      return reply.code(200).send({
+        status: "ready",
+        db: "in-memory",
+      });
+    }
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        dbConnection.pool.query("SELECT 1"),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(() => {
+            reject(new Error("Readiness DB query timed out."));
+          }, READINESS_TIMEOUT_MS);
+        }),
+      ]);
+      return reply.code(200).send({
+        status: "ready",
+        db: "ok",
+      });
+    } catch (err) {
+      request.log.error({ err }, "Readiness probe failed");
+      return reply.code(503).send({
+        status: "not_ready",
+        db: "error",
+      });
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
+    }
+  });
+
   registerAuthRoutes(app, authService, authRateLimiter);
   registerLobbyRoutes(app, authService, lobbyService, mapPreviewRateLimiter, idempotencyStore);
   registerMatchRoutes(app, authService, matchRuntimeService);
@@ -207,8 +267,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   if (options.attachSocket !== false) {
     const io = attachLobbySocketGateway(app, authService, lobbyService, config.corsOrigin);
-    attachMatchSocketGateway(io, matchRuntimeService);
-    attachChatSocketGateway(io, chatService);
+    attachMatchSocketGateway(io, matchRuntimeService, { logger: app.log });
+    attachChatSocketGateway(io, chatService, { logger: app.log });
   }
 
   app.addHook("onClose", async () => {

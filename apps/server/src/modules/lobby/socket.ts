@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { Server as SocketIOServer, type Socket } from "socket.io";
+import { RateLimiter, type RateLimitConfig } from "../../shared/rate-limit.js";
 import { extractBearerToken, type AuthService, type AuthenticatedUser } from "../auth/index.js";
 import { RoomSocketPayloadSchema } from "./schemas.js";
 import type { LobbyService } from "./service.js";
@@ -47,11 +48,16 @@ function readSocketToken(socket: Socket): string | null {
   return extractBearerToken(typeof headerAuth === "string" ? headerAuth : undefined);
 }
 
+export interface LobbySocketGatewayOptions {
+  readonly joinRateLimit?: RateLimitConfig;
+}
+
 export function attachLobbySocketGateway(
   app: FastifyInstance,
   authService: AuthService,
   lobbyService: LobbyService,
   corsOrigin: string,
+  options: LobbySocketGatewayOptions = {},
 ): SocketIOServer {
   const io = new SocketIOServer(app.server, {
     cors: {
@@ -59,6 +65,8 @@ export function attachLobbySocketGateway(
       credentials: true,
     },
   });
+
+  const joinRateLimiter = new RateLimiter(options.joinRateLimit ?? { max: 30, windowMs: 10_000 });
 
   const broadcaster = new SocketLobbyBroadcaster(io);
   lobbyService.setBroadcaster(broadcaster);
@@ -80,6 +88,24 @@ export function attachLobbySocketGateway(
 
   io.on("connection", (socket) => {
     socket.on("room:join", async (rawPayload: unknown) => {
+      const user = (socket.data as SocketData).authUser;
+      if (!user) {
+        socket.emit("socket:error", {
+          code: "ERR_UNAUTHORIZED",
+          message: "Authentication required.",
+        });
+        return;
+      }
+
+      const rateResult = joinRateLimiter.consume(`room:join:${user.userId}`);
+      if (!rateResult.allowed) {
+        socket.emit("socket:error", {
+          code: "ERR_RATE_LIMITED",
+          message: "Too many room:join requests. Please slow down.",
+        });
+        return;
+      }
+
       const parsed = RoomSocketPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
         socket.emit("socket:error", {
@@ -90,17 +116,33 @@ export function attachLobbySocketGateway(
       }
 
       const roomCode = parsed.data.roomCode.toUpperCase();
-      const state = await lobbyService.getRoomStatePayload(roomCode);
-      if (!state) {
-        socket.emit("socket:error", {
-          code: "ERR_NOT_FOUND",
-          message: `Room '${roomCode}' not found.`,
-        });
-        return;
-      }
+      try {
+        const ctx = await lobbyService.getRoomJoinContext(roomCode);
+        if (!ctx) {
+          socket.emit("socket:error", {
+            code: "ERR_NOT_FOUND",
+            message: `Room '${roomCode}' not found.`,
+          });
+          return;
+        }
 
-      await socket.join(socketRoomName(roomCode));
-      io.to(socketRoomName(roomCode)).emit("room:state", state);
+        if (!ctx.isPublic && !ctx.memberUserIds.includes(user.userId)) {
+          socket.emit("socket:error", {
+            code: "ERR_FORBIDDEN",
+            message: "You do not have permission to join this private room.",
+          });
+          return;
+        }
+
+        await socket.join(socketRoomName(roomCode));
+        socket.emit("room:state", ctx.state);
+      } catch (error) {
+        app.log.error({ err: error }, "Unhandled lobby socket error on room:join");
+        socket.emit("socket:error", {
+          code: "ERR_INTERNAL",
+          message: "Internal server error.",
+        });
+      }
     });
 
     socket.on("room:leave", async (rawPayload: unknown) => {
