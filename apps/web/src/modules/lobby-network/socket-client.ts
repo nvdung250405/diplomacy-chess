@@ -1,6 +1,12 @@
-import type { PlayerScopedMatchState } from "@diplomacy-chess/game-core";
+import type {
+  ChatChannelSummary,
+  PlayerScopedMatchState,
+  WarlordId,
+} from "@diplomacy-chess/game-core";
 import { io, type Socket } from "socket.io-client";
 import type {
+  ChatHistoryResultPayload,
+  ChatMessageView,
   MatchFinishedSocketPayload,
   OrderLockProgressSocketPayload,
   PhaseChangedSocketPayload,
@@ -31,6 +37,11 @@ export interface ServerToClientEvents {
   "phase:changed": (payload: PhaseChangedSocketPayload) => void;
   "phase:resolved": (payload: PhaseResolvedSocketPayload) => void;
   "match:finished": (payload: MatchFinishedSocketPayload) => void;
+  "chat:public:message": (payload: ChatMessageView) => void;
+  "chat:private:channel": (payload: ChatChannelSummary) => void;
+  "chat:private:message": (payload: ChatMessageView) => void;
+  "chat:spectator:message": (payload: ChatMessageView) => void;
+  "chat:history:result": (payload: ChatHistoryResultPayload) => void;
   "socket:error": (payload: SocketErrorPayload) => void;
 }
 
@@ -86,6 +97,11 @@ export class GameSocketClient {
         "phase:changed",
         "phase:resolved",
         "match:finished",
+        "chat:public:message",
+        "chat:private:channel",
+        "chat:private:message",
+        "chat:spectator:message",
+        "chat:history:result",
         "socket:error",
       ];
       for (const event of events) {
@@ -188,6 +204,49 @@ export class GameSocketClient {
 
   public surrender(matchId: string): void {
     this.socket?.emit("match:surrender", { matchId });
+  }
+
+  // --- Diplomacy Chat emitters ---
+  public sendPublicChat(
+    matchId: string,
+    content: string,
+    mentionedProvinceIds?: readonly string[],
+  ): void {
+    this.socket?.emit("chat:public:send", {
+      matchId,
+      content,
+      ...(mentionedProvinceIds && mentionedProvinceIds.length > 0 ? { mentionedProvinceIds } : {}),
+    });
+  }
+
+  public createPrivateChannel(matchId: string, memberWarlordIds: readonly WarlordId[]): void {
+    this.socket?.emit("chat:private:create", { matchId, memberWarlordIds });
+  }
+
+  public sendPrivateChat(
+    matchId: string,
+    channelId: string,
+    content: string,
+    mentionedProvinceIds?: readonly string[],
+  ): void {
+    this.socket?.emit("chat:private:send", {
+      matchId,
+      channelId,
+      content,
+      ...(mentionedProvinceIds && mentionedProvinceIds.length > 0 ? { mentionedProvinceIds } : {}),
+    });
+  }
+
+  public sendSpectatorChat(matchId: string, content: string): void {
+    this.socket?.emit("chat:spectator:send", { matchId, content });
+  }
+
+  public requestChatHistory(matchId: string, channelId: string, limit?: number): void {
+    this.socket?.emit("chat:history", {
+      matchId,
+      channelId,
+      ...(limit !== undefined ? { limit } : {}),
+    });
   }
 }
 

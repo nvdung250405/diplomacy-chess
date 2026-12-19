@@ -9,3 +9,4 @@ export * from "./stores/match-store.js";
 export * from "./components/AuthView.js";
 export * from "./components/LobbyView.js";
 export * from "./components/RoomDetailView.js";
+export * from "./components/MatchHistoryPanel.js";

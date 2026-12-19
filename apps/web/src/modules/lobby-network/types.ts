@@ -182,3 +182,87 @@ export interface SaveDraftOrdersSocketPayload {
   readonly round: number;
   readonly orders: readonly OrderInput[];
 }
+
+// Replay & Match History (docs/openapi.yaml)
+export interface RoundSummaryItem {
+  readonly roundNumber: number;
+  readonly destroyedCount: number;
+  readonly ownershipChangeCount: number;
+  readonly stalemateCounterAfter: number;
+}
+
+export interface RoundSummaryListResponse {
+  readonly matchId: string;
+  readonly rounds: readonly RoundSummaryItem[];
+}
+
+export interface FullMatchReplay {
+  readonly matchId: string;
+  readonly mapSeed: number;
+  readonly rngSeed: number;
+  readonly config: MatchConfig;
+  readonly mapSnapshot: import("@diplomacy-chess/game-core").MapSnapshotV25;
+  readonly finishReason: FinishReason;
+  readonly winnerWarlordIds: readonly WarlordId[];
+  readonly revealedIdentities: readonly RevealedIdentity[];
+  readonly rounds: readonly RoundResolution[];
+}
+
+export interface UserMatchHistoryItem {
+  readonly matchId: string;
+  readonly mapSize: MapSize;
+  readonly myWarlordId: WarlordId;
+  readonly status: import("@diplomacy-chess/game-core").MatchStatus;
+  readonly totalRounds: number;
+  readonly isWinner: boolean;
+  readonly createdAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface UserMatchHistoryResponse {
+  readonly items: readonly UserMatchHistoryItem[];
+  readonly page: number;
+  readonly limit: number;
+  readonly total: number;
+}
+
+// Moderation Reports (docs/openapi.yaml)
+export type ModerationReportReason =
+  | "HARASSMENT"
+  | "HATE_SPEECH"
+  | "SPAM"
+  | "CHEATING_COLLUSION"
+  | "OTHER";
+
+export interface ModerationReportRequest {
+  readonly targetWarlordId?: WarlordId | null;
+  readonly channelId?: string | null;
+  readonly messageId?: string | null;
+  readonly roundNumber: number;
+  readonly reason: ModerationReportReason;
+  readonly details?: string;
+}
+
+export interface ModerationReportResponse {
+  readonly reportId: string;
+  readonly status: "PENDING" | "REVIEWED" | "RESOLVED";
+  readonly createdAt: string;
+}
+
+// Diplomacy Chat (apps/server/src/modules/diplomacy-chat/socket.ts)
+export interface ChatMessageView {
+  readonly matchId: string;
+  readonly channelId: string;
+  readonly messageId: string;
+  readonly senderWarlordId: WarlordId | null;
+  readonly senderDisplayName: string;
+  readonly content: string;
+  readonly mentionedProvinceIds: readonly string[];
+  readonly round: number;
+  readonly createdAt: string;
+}
+
+export interface ChatHistoryResultPayload {
+  readonly channelId: string;
+  readonly messages: readonly ChatMessageView[];
+}

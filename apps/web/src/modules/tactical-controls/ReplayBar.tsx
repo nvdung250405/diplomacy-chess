@@ -1,0 +1,117 @@
+import type { RoundResolution } from "@diplomacy-chess/game-core";
+import { getRelicLabel } from "./helpers.js";
+import { buildReplaySummaryStats } from "./replay-helpers.js";
+
+export interface ReplayBarProps {
+  readonly roundNumbers: readonly number[];
+  readonly selectedRound: number | null;
+  readonly resolution: RoundResolution | null;
+  readonly isFullReplay: boolean;
+  readonly loading?: boolean;
+  readonly onSelectRound: (roundNumber: number) => void;
+  readonly onClose: () => void;
+}
+
+export function ReplayBar({
+  roundNumbers,
+  selectedRound,
+  resolution,
+  isFullReplay,
+  loading = false,
+  onSelectRound,
+  onClose,
+}: ReplayBarProps) {
+  if (roundNumbers.length === 0) return null;
+
+  const currentIdx = selectedRound !== null ? roundNumbers.indexOf(selectedRound) : -1;
+  const prevRound = currentIdx > 0 ? (roundNumbers[currentIdx - 1] ?? null) : null;
+  const nextRound =
+    currentIdx >= 0 && currentIdx < roundNumbers.length - 1
+      ? (roundNumbers[currentIdx + 1] ?? null)
+      : null;
+
+  const stats = resolution ? buildReplaySummaryStats(resolution) : null;
+  const relicEvents = resolution
+    ? [...resolution.claimedCityRelics, ...resolution.pickedDynamicDrops]
+    : [];
+
+  return (
+    <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 w-[min(92%,640px)] -translate-x-1/2 rounded-2xl border border-amber-500/60 bg-slate-950/92 px-4 py-2.5 text-xs shadow-2xl backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 uppercase">
+            {isFullReplay ? "Full Replay" : "Replay Vòng"}
+          </span>
+          <button
+            type="button"
+            disabled={prevRound === null || loading}
+            onClick={() => prevRound !== null && onSelectRound(prevRound)}
+            className="rounded-lg border border-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-30"
+          >
+            ←
+          </button>
+          <select
+            value={selectedRound ?? ""}
+            onChange={(e) => {
+              const num = Number(e.target.value);
+              if (Number.isInteger(num) && num >= 1) onSelectRound(num);
+            }}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs text-amber-100 focus:border-amber-500 focus:outline-none"
+          >
+            {roundNumbers.map((num) => (
+              <option key={num} value={num}>
+                Vòng {num}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={nextRound === null || loading}
+            onClick={() => nextRound !== null && onSelectRound(nextRound)}
+            className="rounded-lg border border-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-30"
+          >
+            →
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 hover:text-white"
+        >
+          Đóng
+        </button>
+      </div>
+
+      {loading && (
+        <div className="mt-1.5 text-[11px] text-amber-200">Đang tải dữ liệu vòng...</div>
+      )}
+
+      {!loading && stats && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+          <span>
+            Tiêu diệt: <strong className="text-rose-300">{stats.destroyedCount}</strong>
+          </span>
+          <span>
+            Đổi chủ thành: <strong className="text-amber-300">{stats.cityChangesCount}</strong>
+          </span>
+          <span>
+            Bảo vật:{" "}
+            <strong className="text-emerald-300">{stats.revealedRelicsCount}</strong> hiện
+            {stats.hiddenRelicsCount > 0 && (
+              <>
+                {" "}
+                / <strong className="text-slate-400">{stats.hiddenRelicsCount} ẩn (?)</strong>
+              </>
+            )}
+          </span>
+          {relicEvents.length > 0 && (
+            <span className="truncate text-[10px] text-amber-200/90">
+              [{relicEvents.map((e) => (e.relic ? getRelicLabel(e.relic) : "?")).join(", ")}]
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
