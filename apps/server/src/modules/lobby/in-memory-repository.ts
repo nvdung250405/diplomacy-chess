@@ -51,8 +51,9 @@ export class InMemoryLobbyRepository implements LobbyRepository {
   }
 
   private buildRoomWithMembers(room: RoomRecord): RoomWithMembers {
+    // Stable sort by joinedAt preserves actual insertion order when multiple joins occur in the same ms.
     const members = [...(this.membersByRoomId.get(room.id) ?? [])].sort(
-      (a, b) => a.joinedAt.getTime() - b.joinedAt.getTime() || a.id.localeCompare(b.id),
+      (a, b) => a.joinedAt.getTime() - b.joinedAt.getTime(),
     );
     return { room, members };
   }
