@@ -196,6 +196,13 @@ export class ApiClient {
           "Yêu cầu quá thời gian phản hồi. Vui lòng thử lại.",
         );
       }
+      if (error instanceof TypeError) {
+        throw new ApiError(
+          0,
+          "ERR_NETWORK",
+          "Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.",
+        );
+      }
       throw error;
     } finally {
       globalThis.clearTimeout(timeoutId);
