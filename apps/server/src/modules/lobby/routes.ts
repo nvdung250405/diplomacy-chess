@@ -35,6 +35,7 @@ export function registerLobbyRoutes(
       const query = MapPreviewQuerySchema.parse(request.query);
       const snapshot = lobbyService.previewMap(query.mapSize, query.seed);
       reply.header("Cache-Control", IMMUTABLE_CACHE_CONTROL);
+      reply.header("Vary", "Origin");
       return reply.code(200).send(snapshot);
     },
   );

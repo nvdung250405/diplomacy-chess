@@ -25,8 +25,10 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
     currentRoom,
     previewSnapshot,
     previewLoading,
+    previewError,
     loading,
     updateRoomConfig,
+    loadPreview,
     leaveRoom,
     startMatch,
   } = useLobbyStore();
@@ -344,6 +346,18 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
           <div className="h-[540px] flex-1">
             {previewSnapshot ? (
               <MapBoardSvg mapSnapshot={previewSnapshot} mode="preview" />
+            ) : !previewLoading && previewError ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-rose-500/40 bg-slate-900/70 px-6 text-center text-sm text-rose-200">
+                <p>Không thể tải bản xem trước bản đồ.</p>
+                <p className="max-w-md text-xs text-slate-400">{previewError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadPreview(currentRoom.config.mapSize, currentRoom.mapSeed)}
+                  className="rounded-lg border border-amber-500/60 bg-amber-500/20 px-4 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+                >
+                  Thử lại
+                </button>
+              </div>
             ) : (
               <div className="flex h-full items-center justify-center rounded-xl border border-slate-800 bg-slate-900/60 text-sm text-slate-400">
                 Đang tải bản xem trước...

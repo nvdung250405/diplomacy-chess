@@ -294,4 +294,31 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect((startKey ?? "").length).toBeGreaterThanOrEqual(16);
     expect(startKey).not.toBe(createKey);
   });
+
+  it("tracks previewError and allows retry on useLobbyStore.loadPreview", async () => {
+    useLobbyStore.setState({
+      previewSnapshot: { seed: 101 } as never,
+      previewKey: "5:101",
+      previewLoading: false,
+      previewError: null,
+      error: null,
+    });
+
+    const previewSpy = vi
+      .spyOn(apiClient, "previewMap")
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockResolvedValueOnce({ seed: 202 } as never);
+
+    // Switching key clears stale snapshot and records previewError on failure
+    await useLobbyStore.getState().loadPreview(7, 202);
+    expect(useLobbyStore.getState().previewSnapshot).toBeNull();
+    expect(useLobbyStore.getState().previewLoading).toBe(false);
+    expect(useLobbyStore.getState().previewError).toBe("Failed to fetch");
+
+    // Retrying same key re-fetches and clears previewError
+    await useLobbyStore.getState().loadPreview(7, 202);
+    expect(previewSpy).toHaveBeenCalledTimes(2);
+    expect(useLobbyStore.getState().previewError).toBeNull();
+    expect(useLobbyStore.getState().previewSnapshot).toEqual({ seed: 202 });
+  });
 });

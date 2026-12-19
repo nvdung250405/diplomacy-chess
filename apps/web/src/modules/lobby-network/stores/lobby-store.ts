@@ -43,6 +43,7 @@ export interface LobbyStoreState {
   previewKey: string | null;
   loading: boolean;
   previewLoading: boolean;
+  previewError: string | null;
   error: string | null;
   startedMatchId: string | null;
 
@@ -72,6 +73,7 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
   previewKey: null,
   loading: false,
   previewLoading: false,
+  previewError: null,
   error: null,
   startedMatchId: null,
 
@@ -183,7 +185,7 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
       // Ignore if room already closed
     }
     gameSocket.leaveRoom(room.roomCode);
-    set({ currentRoom: null, previewSnapshot: null, previewKey: null });
+    set({ currentRoom: null, previewSnapshot: null, previewKey: null, previewError: null });
     void get().loadRooms({ reset: true });
   },
 
@@ -204,14 +206,22 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
   async loadPreview(mapSize, seed) {
     const key = `${mapSize}:${seed}`;
     if (get().previewKey === key && get().previewSnapshot) return;
-    set({ previewLoading: true, previewKey: key });
+    set({
+      previewLoading: true,
+      previewKey: key,
+      previewError: null,
+      previewSnapshot: get().previewKey === key ? get().previewSnapshot : null,
+    });
     try {
       const snapshot = await apiClient.previewMap(mapSize, seed);
       if (get().previewKey === key) {
-        set({ previewSnapshot: snapshot, previewLoading: false });
+        set({ previewSnapshot: snapshot, previewLoading: false, previewError: null });
       }
     } catch (err) {
-      set({ previewLoading: false, error: toMessage(err) });
+      if (get().previewKey === key) {
+        const message = toMessage(err);
+        set({ previewLoading: false, previewError: message, error: message });
+      }
     }
   },
 
