@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RoomStatus } from "@diplomacy-chess/game-core";
+import { AppError } from "../../shared/errors.js";
 import type { AuthRepository } from "../auth/types.js";
 import type { InMemoryMatchStore } from "../persistence-replay/in-memory-match-repository.js";
 import type {
@@ -97,9 +98,15 @@ export class InMemoryLobbyRepository implements LobbyRepository {
   }
 
   public async createRoomWithHost(input: CreateRoomRepoInput): Promise<RoomWithMembers> {
+    const roomCode = input.roomCode.toUpperCase();
+    const userSummary = await this.resolveUserSummary(input.hostUserId);
+
+    if (this.roomIdByCode.has(roomCode)) {
+      throw new AppError(409, "ERR_CONFLICT", "Room code already exists.");
+    }
+
     const createdAt = new Date(this.now());
     const roomId = randomUUID();
-    const roomCode = input.roomCode.toUpperCase();
 
     const room: RoomRecord = {
       id: roomId,
@@ -114,7 +121,6 @@ export class InMemoryLobbyRepository implements LobbyRepository {
       createdAt,
     };
 
-    const userSummary = await this.resolveUserSummary(input.hostUserId);
     const hostMember: RoomMemberRecord = {
       id: randomUUID(),
       roomId,
@@ -148,12 +154,20 @@ export class InMemoryLobbyRepository implements LobbyRepository {
   }
 
   public async addRoomMember(roomId: string, userId: string): Promise<RoomWithMembers | null> {
+    const userSummary = await this.resolveUserSummary(userId);
+    // Re-check room status, membership, and capacity synchronously after await to prevent TOCTOU
     const existing = this.roomsById.get(roomId);
     if (!existing) return null;
 
+    if (existing.status !== "OPEN") {
+      throw new AppError(409, "ERR_ROOM_NOT_OPEN", "Cannot join a room that is not OPEN.");
+    }
+
     const members = this.membersByRoomId.get(roomId) ?? [];
     if (!members.some((m) => m.userId === userId)) {
-      const userSummary = await this.resolveUserSummary(userId);
+      if (members.length >= existing.config.mapSize) {
+        throw new AppError(409, "ERR_ROOM_FULL", "Room has reached maximum player capacity.");
+      }
       members.push({
         id: randomUUID(),
         roomId,
@@ -193,60 +207,68 @@ export class InMemoryLobbyRepository implements LobbyRepository {
 
   public async startMatchFromRoom(input: StartMatchRepoInput): Promise<CreatedMatchSummary> {
     const room = this.roomsById.get(input.roomId);
-    if (!room) {
-      throw new Error("Room not found when starting match.");
+    if (!room || room.status !== "OPEN") {
+      throw new AppError(409, "ERR_ROOM_NOT_OPEN", "Room is no longer OPEN.");
     }
 
     const matchId = randomUUID();
-    this.matchesById.set(matchId, {
-      id: matchId,
-      roomId: room.id,
-      input,
-      createdAt: new Date(this.now()),
-    });
-
-    if (this.matchStore) {
-      const persistedPlayers = [];
-      for (const p of input.players) {
-        const userSummary = await this.resolveUserSummary(p.userId);
-        persistedPlayers.push({
-          userId: p.userId,
-          username: userSummary.username,
-          warlordId: p.warlordId,
-          status: "ALIVE" as const,
-          relicBag: [],
-          consecutiveAfkRounds: 0,
-          isHost: p.isHost,
-        });
-      }
-      this.matchStore.matches.set(matchId, {
-        id: matchId,
-        roomId: room.id,
-        roomCode: room.roomCode,
-        status: input.status,
-        currentRound: input.currentRound,
-        currentPhase: input.currentPhase,
-        phaseEndsAt: input.phaseEndsAt ? new Date(input.phaseEndsAt.getTime()) : null,
-        mapSize: input.mapSize,
-        mapSeed: input.mapSeed,
-        rngSeed: input.rngSeed,
-        config: input.config,
-        mapSnapshot: input.mapSnapshot,
-        stalemateCounter: 0,
-        winnerWarlordIds: [],
-        finishReason: null,
-        finishedAt: null,
-        createdAt: new Date(this.now()),
-        players: persistedPlayers,
-      });
-    }
-
+    // Flip room status to IN_GAME synchronously before any await to prevent double start race
     const updated: RoomRecord = {
       ...room,
       status: "IN_GAME",
       matchId,
     };
     this.roomsById.set(room.id, updated);
+
+    try {
+      this.matchesById.set(matchId, {
+        id: matchId,
+        roomId: room.id,
+        input,
+        createdAt: new Date(this.now()),
+      });
+
+      if (this.matchStore) {
+        const persistedPlayers = [];
+        for (const p of input.players) {
+          const userSummary = await this.resolveUserSummary(p.userId);
+          persistedPlayers.push({
+            userId: p.userId,
+            username: userSummary.username,
+            warlordId: p.warlordId,
+            status: "ALIVE" as const,
+            relicBag: [],
+            consecutiveAfkRounds: 0,
+            isHost: p.isHost,
+          });
+        }
+        this.matchStore.matches.set(matchId, {
+          id: matchId,
+          roomId: room.id,
+          roomCode: room.roomCode,
+          status: input.status,
+          currentRound: input.currentRound,
+          currentPhase: input.currentPhase,
+          phaseEndsAt: input.phaseEndsAt ? new Date(input.phaseEndsAt.getTime()) : null,
+          mapSize: input.mapSize,
+          mapSeed: input.mapSeed,
+          rngSeed: input.rngSeed,
+          config: input.config,
+          mapSnapshot: input.mapSnapshot,
+          stalemateCounter: 0,
+          winnerWarlordIds: [],
+          finishReason: null,
+          finishedAt: null,
+          createdAt: new Date(this.now()),
+          players: persistedPlayers,
+        });
+      }
+    } catch (error) {
+      this.matchesById.delete(matchId);
+      this.matchStore?.matches.delete(matchId);
+      this.roomsById.set(room.id, room);
+      throw error;
+    }
 
     return {
       matchId,

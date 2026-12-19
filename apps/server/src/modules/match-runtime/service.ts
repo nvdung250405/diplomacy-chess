@@ -29,6 +29,7 @@ import {
 import {
   NoOpChatMatchHook,
   NoOpMatchBroadcaster,
+  type BatchChatChannelsLoader,
   type ChatChannelsLoader,
   type ChatMatchHook,
   type Clock,
@@ -60,6 +61,7 @@ import type {
 
 const RELIC_TYPES: readonly RelicType[] = ["IRON_HORSE", "MAGIC_CROSSBOW", "CO_LOA_SEAL"];
 const CRASH_RECOVERY_GRACE_MS = 15_000;
+const DEFAULT_FINISHED_MATCH_EVICTION_TTL_MS = 5 * 60 * 1000;
 
 const PHASE_1_DURATION_MS: Readonly<Record<Exclude<Phase1Duration, "UNLIMITED">, number>> = {
   "90S": 90_000,
@@ -194,6 +196,8 @@ export interface MatchRuntimeServiceOptions {
   readonly clock?: Clock;
   readonly chatHook?: ChatMatchHook;
   readonly chatChannelsLoader?: ChatChannelsLoader;
+  readonly batchChatChannelsLoader?: BatchChatChannelsLoader;
+  readonly finishedMatchEvictionTtlMs?: number;
 }
 
 export class MatchRuntimeService {
@@ -202,9 +206,14 @@ export class MatchRuntimeService {
   private readonly clock: Clock;
   private chatHook: ChatMatchHook;
   private chatChannelsLoader: ChatChannelsLoader | null;
+  private batchChatChannelsLoader: BatchChatChannelsLoader | null;
+  private readonly finishedMatchEvictionTtlMs: number;
 
   private readonly activeMatches = new Map<string, FullMatchRuntimeState>();
   private readonly timers = new Map<string, TimerHandle>();
+  private readonly evictionTimers = new Map<string, TimerHandle>();
+  private readonly matchLocks = new Map<string, Promise<void>>();
+  private readonly activeLockCounts = new Map<string, number>();
 
   constructor(options: MatchRuntimeServiceOptions) {
     this.repo = options.repository;
@@ -212,6 +221,11 @@ export class MatchRuntimeService {
     this.clock = options.clock ?? new SystemClock();
     this.chatHook = options.chatHook ?? new NoOpChatMatchHook();
     this.chatChannelsLoader = options.chatChannelsLoader ?? null;
+    this.batchChatChannelsLoader = options.batchChatChannelsLoader ?? null;
+    this.finishedMatchEvictionTtlMs = Math.max(
+      0,
+      options.finishedMatchEvictionTtlMs ?? DEFAULT_FINISHED_MATCH_EVICTION_TTL_MS,
+    );
   }
 
   public setBroadcaster(broadcaster: MatchEventBroadcaster): void {
@@ -226,6 +240,37 @@ export class MatchRuntimeService {
     this.chatChannelsLoader = loader;
   }
 
+  public setBatchChatChannelsLoader(loader: BatchChatChannelsLoader): void {
+    this.batchChatChannelsLoader = loader;
+  }
+
+  private async withMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.matchLocks.get(matchId) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => next);
+    this.matchLocks.set(matchId, chained);
+    this.activeLockCounts.set(matchId, (this.activeLockCounts.get(matchId) ?? 0) + 1);
+
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      const remaining = (this.activeLockCounts.get(matchId) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.activeLockCounts.delete(matchId);
+      } else {
+        this.activeLockCounts.set(matchId, remaining);
+      }
+      release();
+      if (this.matchLocks.get(matchId) === chained) {
+        this.matchLocks.delete(matchId);
+      }
+    }
+  }
+
   private async loadChatChannels(
     matchId: string,
     viewerUserId: string,
@@ -234,11 +279,53 @@ export class MatchRuntimeService {
     return this.chatChannelsLoader(matchId, viewerUserId);
   }
 
+  private async loadChatChannelsBatch(
+    matchId: string,
+    players: readonly MatchPlayerRuntime[],
+  ): Promise<ReadonlyMap<string, readonly ChatChannelSummary[]>> {
+    if (this.batchChatChannelsLoader) {
+      return this.batchChatChannelsLoader(
+        matchId,
+        players.map((p) => p.userId),
+      );
+    }
+    const result = new Map<string, readonly ChatChannelSummary[]>();
+    if (!this.chatChannelsLoader) return result;
+    for (const player of players) {
+      result.set(player.userId, await this.chatChannelsLoader(matchId, player.userId));
+    }
+    return result;
+  }
+
   public dispose(): void {
     for (const handle of this.timers.values()) {
       this.clock.clearTimeout(handle);
     }
     this.timers.clear();
+    for (const handle of this.evictionTimers.values()) {
+      this.clock.clearTimeout(handle);
+    }
+    this.evictionTimers.clear();
+  }
+
+  private clearEvictionTimer(matchId: string): void {
+    const handle = this.evictionTimers.get(matchId);
+    if (handle !== undefined) {
+      this.clock.clearTimeout(handle);
+      this.evictionTimers.delete(matchId);
+    }
+  }
+
+  private scheduleEviction(matchId: string): void {
+    this.clearEvictionTimer(matchId);
+    const handle = this.clock.setTimeout(() => {
+      this.evictionTimers.delete(matchId);
+      this.activeMatches.delete(matchId);
+      if (!this.activeLockCounts.has(matchId)) {
+        this.matchLocks.delete(matchId);
+      }
+    }, this.finishedMatchEvictionTtlMs);
+    this.evictionTimers.set(matchId, handle);
   }
 
   private clearTimer(matchId: string): void {
@@ -341,69 +428,72 @@ export class MatchRuntimeService {
   }
 
   public async registerNewMatch(context: StartedMatchContext): Promise<FullMatchRuntimeState> {
-    const initialized = initializeBoardFromMap(
-      context.mapSnapshot,
-      context.players.map((p) => p.warlordId),
-      context.config,
-      context.rngSeed,
-    );
+    return this.withMatchLock(context.matchId, async () => {
+      this.clearEvictionTimer(context.matchId);
+      const initialized = initializeBoardFromMap(
+        context.mapSnapshot,
+        context.players.map((p) => p.warlordId),
+        context.config,
+        context.rngSeed,
+      );
 
-    const players: MatchPlayerRuntime[] = context.players.map((p) => ({
-      userId: p.userId,
-      username: p.username,
-      warlordId: p.warlordId,
-      status: "ALIVE",
-      relicBag: [],
-      consecutiveAfkRounds: 0,
-      isHost: p.isHost,
-    }));
+      const players: MatchPlayerRuntime[] = context.players.map((p) => ({
+        userId: p.userId,
+        username: p.username,
+        warlordId: p.warlordId,
+        status: "ALIVE",
+        relicBag: [],
+        consecutiveAfkRounds: 0,
+        isHost: p.isHost,
+      }));
 
-    const durationMs = computePhase1DurationMs(context.config.phase1Duration);
-    const phaseEndsAt =
-      context.phaseEndsAt ?? (durationMs !== null ? new Date(this.clock.now() + durationMs) : null);
+      const durationMs = computePhase1DurationMs(context.config.phase1Duration);
+      const phaseEndsAt =
+        context.phaseEndsAt ?? (durationMs !== null ? new Date(this.clock.now() + durationMs) : null);
 
-    const match: FullMatchRuntimeState = {
-      matchId: context.matchId,
-      roomCode: context.roomCode,
-      status: "ACTIVE",
-      currentRound: 1,
-      currentPhase: "PHASE_1_ACTION",
-      phaseEndsAt,
-      mapSize: context.mapSize,
-      mapSeed: context.mapSeed,
-      rngSeed: context.rngSeed,
-      config: context.config,
-      mapSnapshot: context.mapSnapshot,
-      units: initialized.units,
-      cities: initialized.cities,
-      dynamicRelicDrops: [],
-      eliminatedWarlords: [],
-      stalemateCounter: 0,
-      presetCityRelics: initialized.presetCityRelics,
-      players,
-      draftOrdersByWarlord: new Map(),
-      lockedWarlords: new Set(),
-      savedInRoundWarlords: new Set(),
-      drawVotes: new Map(),
-      buildSubmissions: new Map(),
-      lastRoundResolution: null,
-      winnerWarlordIds: [],
-      finishReason: null,
-      finishedAt: null,
-      resolving: false,
-    };
+      const match: FullMatchRuntimeState = {
+        matchId: context.matchId,
+        roomCode: context.roomCode,
+        status: "ACTIVE",
+        currentRound: 1,
+        currentPhase: "PHASE_1_ACTION",
+        phaseEndsAt,
+        mapSize: context.mapSize,
+        mapSeed: context.mapSeed,
+        rngSeed: context.rngSeed,
+        config: context.config,
+        mapSnapshot: context.mapSnapshot,
+        units: initialized.units,
+        cities: initialized.cities,
+        dynamicRelicDrops: [],
+        eliminatedWarlords: [],
+        stalemateCounter: 0,
+        presetCityRelics: initialized.presetCityRelics,
+        players,
+        draftOrdersByWarlord: new Map(),
+        lockedWarlords: new Set(),
+        savedInRoundWarlords: new Set(),
+        drawVotes: new Map(),
+        buildSubmissions: new Map(),
+        lastRoundResolution: null,
+        winnerWarlordIds: [],
+        finishReason: null,
+        finishedAt: null,
+        resolving: false,
+      };
 
-    this.activeMatches.set(match.matchId, match);
+      this.activeMatches.set(match.matchId, match);
 
-    if (phaseEndsAt !== null) {
-      const remainingMs = Math.max(0, phaseEndsAt.getTime() - this.clock.now());
-      this.scheduleTimer(match.matchId, remainingMs, async () => {
-        await this.resolveCurrentRound(match.matchId);
-      });
-    }
+      if (phaseEndsAt !== null) {
+        const remainingMs = Math.max(0, phaseEndsAt.getTime() - this.clock.now());
+        this.scheduleTimer(match.matchId, remainingMs, async () => {
+          await this.resolveCurrentRound(match.matchId);
+        });
+      }
 
-    await this.chatHook.onMatchStarted(match.matchId, match.players);
-    return match;
+      await this.chatHook.onMatchStarted(match.matchId, match.players);
+      return match;
+    });
   }
 
   public async recoverActiveMatches(): Promise<number> {
@@ -545,8 +635,9 @@ export class MatchRuntimeService {
 
   private async emitMatchStateToAllUsers(match: FullMatchRuntimeState): Promise<void> {
     const nowMs = this.clock.now();
+    const channelsByUser = await this.loadChatChannelsBatch(match.matchId, match.players);
     for (const player of match.players) {
-      const chatChannels = await this.loadChatChannels(match.matchId, player.userId);
+      const chatChannels = channelsByUser.get(player.userId) ?? [];
       const scoped = projectPlayerScopedState(match, player.userId, nowMs, chatChannels);
       this.broadcaster.emitMatchStateToUser(match.matchId, player.userId, scoped);
     }
@@ -556,9 +647,10 @@ export class MatchRuntimeService {
     const nowMs = this.clock.now();
     const serverTime = new Date(nowMs).toISOString();
     const phaseEndsAt = match.phaseEndsAt ? match.phaseEndsAt.toISOString() : null;
+    const channelsByUser = await this.loadChatChannelsBatch(match.matchId, match.players);
 
     for (const player of match.players) {
-      const chatChannels = await this.loadChatChannels(match.matchId, player.userId);
+      const chatChannels = channelsByUser.get(player.userId) ?? [];
       const state = projectPlayerScopedState(match, player.userId, nowMs, chatChannels);
       this.broadcaster.emitPhaseChangedToUser(match.matchId, player.userId, {
         matchId: match.matchId,
@@ -633,6 +725,7 @@ export class MatchRuntimeService {
 
     await this.chatHook.onMatchFinished(match.matchId);
     this.broadcaster.emitMatchFinished(match.matchId, this.buildMatchFinishedPayload(match));
+    this.scheduleEviction(match.matchId);
   }
 
   public async saveDraftOrders(
@@ -641,86 +734,88 @@ export class MatchRuntimeService {
     round: number,
     rawOrders: unknown,
   ): Promise<PlayerScopedMatchState> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_1_ACTION" ||
-      match.currentRound !== round ||
-      match.lockedWarlords.has(player.warlordId)
-    ) {
-      throw new MatchRuntimeError(
-        409,
-        "ERR_PHASE_LOCKED",
-        "Orders cannot be modified in the current phase or while locked.",
-      );
-    }
-
-    if (!Array.isArray(rawOrders)) {
-      throw new MatchRuntimeError(400, "ERR_INVALID_ORDER", "Orders must be an array.");
-    }
-
-    const coreState = buildCoreGameState(match);
-    const hooks = createRelicPlugin(match.config);
-    const seenOrigins = new Set<string>();
-    const authoritativeOrders: Order[] = [];
-
-    for (const rawOrder of rawOrders) {
-      // Strictly BOPLA-safe: OrderInputSchema forbids warlordId
-      const parsed = OrderInputSchema.safeParse(rawOrder);
-      if (!parsed.success) {
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_1_ACTION" ||
+        match.currentRound !== round ||
+        match.lockedWarlords.has(player.warlordId)
+      ) {
         throw new MatchRuntimeError(
-          400,
-          "ERR_INVALID_ORDER",
-          "Invalid order payload (note: client must not send warlordId).",
+          409,
+          "ERR_PHASE_LOCKED",
+          "Orders cannot be modified in the current phase or while locked.",
         );
       }
 
-      const input = parsed.data;
-      if (seenOrigins.has(input.unitProvinceId)) {
-        throw new MatchRuntimeError(
-          400,
-          "ERR_INVALID_ORDER",
-          `Duplicate order for unit at '${input.unitProvinceId}'.`,
-        );
+      if (!Array.isArray(rawOrders)) {
+        throw new MatchRuntimeError(400, "ERR_INVALID_ORDER", "Orders must be an array.");
       }
-      seenOrigins.add(input.unitProvinceId);
 
-      const validation = validatePath(
-        {
-          state: coreState,
+      const coreState = buildCoreGameState(match);
+      const hooks = createRelicPlugin(match.config);
+      const seenOrigins = new Set<string>();
+      const authoritativeOrders: Order[] = [];
+
+      for (const rawOrder of rawOrders) {
+        // Strictly BOPLA-safe: OrderInputSchema forbids warlordId
+        const parsed = OrderInputSchema.safeParse(rawOrder);
+        if (!parsed.success) {
+          throw new MatchRuntimeError(
+            400,
+            "ERR_INVALID_ORDER",
+            "Invalid order payload (note: client must not send warlordId).",
+          );
+        }
+
+        const input = parsed.data;
+        if (seenOrigins.has(input.unitProvinceId)) {
+          throw new MatchRuntimeError(
+            400,
+            "ERR_INVALID_ORDER",
+            `Duplicate order for unit at '${input.unitProvinceId}'.`,
+          );
+        }
+        seenOrigins.add(input.unitProvinceId);
+
+        const validation = validatePath(
+          {
+            state: coreState,
+            warlordId: player.warlordId,
+            unitProvinceId: input.unitProvinceId,
+            actionType: input.actionType,
+            targetProvinceId: input.targetProvinceId,
+            relic: input.relic,
+          },
+          hooks,
+        );
+        if (!validation.valid) {
+          throw new MatchRuntimeError(
+            400,
+            "ERR_INVALID_ORDER",
+            `Order invalid (${validation.reasonCode ?? "INVALID"}) for '${input.unitProvinceId}' -> '${input.targetProvinceId}'.`,
+          );
+        }
+
+        authoritativeOrders.push({
           warlordId: player.warlordId,
           unitProvinceId: input.unitProvinceId,
           actionType: input.actionType,
           targetProvinceId: input.targetProvinceId,
           relic: input.relic,
-        },
-        hooks,
-      );
-      if (!validation.valid) {
-        throw new MatchRuntimeError(
-          400,
-          "ERR_INVALID_ORDER",
-          `Order invalid (${validation.reasonCode ?? "INVALID"}) for '${input.unitProvinceId}' -> '${input.targetProvinceId}'.`,
-        );
+          orderIndex: input.orderIndex,
+        });
       }
 
-      authoritativeOrders.push({
-        warlordId: player.warlordId,
-        unitProvinceId: input.unitProvinceId,
-        actionType: input.actionType,
-        targetProvinceId: input.targetProvinceId,
-        relic: input.relic,
-        orderIndex: input.orderIndex,
-      });
-    }
+      match.draftOrdersByWarlord.set(player.warlordId, authoritativeOrders);
+      match.savedInRoundWarlords.add(player.warlordId);
 
-    match.draftOrdersByWarlord.set(player.warlordId, authoritativeOrders);
-    match.savedInRoundWarlords.add(player.warlordId);
-
-    const chatChannels = await this.loadChatChannels(matchId, userId);
-    return projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+      const chatChannels = await this.loadChatChannels(matchId, userId);
+      return projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+    });
   }
 
   public async lockOrders(
@@ -728,107 +823,113 @@ export class MatchRuntimeService {
     userId: string,
     round: number,
   ): Promise<{ readonly advanced: boolean }> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_1_ACTION" ||
-      match.currentRound !== round
-    ) {
-      throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Cannot lock orders in current phase.");
-    }
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_1_ACTION" ||
+        match.currentRound !== round
+      ) {
+        throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Cannot lock orders in current phase.");
+      }
 
-    const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
-    match.lockedWarlords.add(player.warlordId);
-    match.savedInRoundWarlords.add(player.warlordId);
+      const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
+      match.lockedWarlords.add(player.warlordId);
+      match.savedInRoundWarlords.add(player.warlordId);
 
-    // Crash Recovery invariant: persist round_orders immediately on order:lock
-    await this.repo.upsertLockedOrders({
-      matchId: match.matchId,
-      roundNumber: match.currentRound,
-      warlordId: player.warlordId,
-      orders,
-      lockedAt: new Date(this.clock.now()),
-      wasAfk: false,
+      // Crash Recovery invariant: persist round_orders immediately on order:lock
+      await this.repo.upsertLockedOrders({
+        matchId: match.matchId,
+        roundNumber: match.currentRound,
+        warlordId: player.warlordId,
+        orders,
+        lockedAt: new Date(this.clock.now()),
+        wasAfk: false,
+      });
+
+      const progress = getLockProgress(match);
+      this.broadcaster.emitOrderLockProgress(match.matchId, {
+        round: match.currentRound,
+        lockedCount: progress.lockedCount,
+        activeCount: progress.activeCount,
+      });
+
+      if (progress.activeCount > 0 && progress.lockedCount >= progress.activeCount) {
+        this.clearTimer(match.matchId);
+        await this.resolveCurrentRoundUnlocked(match.matchId);
+        return { advanced: true };
+      }
+
+      return { advanced: false };
     });
-
-    const progress = getLockProgress(match);
-    this.broadcaster.emitOrderLockProgress(match.matchId, {
-      round: match.currentRound,
-      lockedCount: progress.lockedCount,
-      activeCount: progress.activeCount,
-    });
-
-    if (progress.activeCount > 0 && progress.lockedCount >= progress.activeCount) {
-      this.clearTimer(match.matchId);
-      await this.resolveCurrentRound(match.matchId);
-      return { advanced: true };
-    }
-
-    return { advanced: false };
   }
 
   public async unlockOrders(matchId: string, userId: string, round: number): Promise<void> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_1_ACTION" ||
-      match.currentRound !== round
-    ) {
-      throw new MatchRuntimeError(
-        409,
-        "ERR_PHASE_LOCKED",
-        "Cannot unlock orders after phase has transitioned.",
-      );
-    }
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_1_ACTION" ||
+        match.currentRound !== round
+      ) {
+        throw new MatchRuntimeError(
+          409,
+          "ERR_PHASE_LOCKED",
+          "Cannot unlock orders after phase has transitioned.",
+        );
+      }
 
-    match.lockedWarlords.delete(player.warlordId);
-    const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
+      match.lockedWarlords.delete(player.warlordId);
+      const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
 
-    // Persist unlock immediately so Crash Recovery won't treat unlocked orders as locked
-    await this.repo.upsertLockedOrders({
-      matchId: match.matchId,
-      roundNumber: match.currentRound,
-      warlordId: player.warlordId,
-      orders,
-      lockedAt: null,
-      wasAfk: false,
-    });
+      // Persist unlock immediately so Crash Recovery won't treat unlocked orders as locked
+      await this.repo.upsertLockedOrders({
+        matchId: match.matchId,
+        roundNumber: match.currentRound,
+        warlordId: player.warlordId,
+        orders,
+        lockedAt: null,
+        wasAfk: false,
+      });
 
-    const progress = getLockProgress(match);
-    this.broadcaster.emitOrderLockProgress(match.matchId, {
-      round: match.currentRound,
-      lockedCount: progress.lockedCount,
-      activeCount: progress.activeCount,
+      const progress = getLockProgress(match);
+      this.broadcaster.emitOrderLockProgress(match.matchId, {
+        round: match.currentRound,
+        lockedCount: progress.lockedCount,
+        activeCount: progress.activeCount,
+      });
     });
   }
 
   public async forceAdvancePhase(matchId: string, userId: string, round: number): Promise<void> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertMember(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertMember(match, userId);
 
-    if (!player.isHost) {
-      throw new MatchRuntimeError(403, "ERR_NOT_HOST", "Only the host can force advance phase.");
-    }
-    if (match.config.phase1Duration !== "UNLIMITED") {
-      throw new MatchRuntimeError(
-        400,
-        "ERR_FORCE_ADVANCE_NOT_ALLOWED",
-        "Force advance is only allowed when phase1Duration is UNLIMITED.",
-      );
-    }
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_1_ACTION" ||
-      match.currentRound !== round
-    ) {
-      throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Not in matching PHASE_1_ACTION round.");
-    }
+      if (!player.isHost) {
+        throw new MatchRuntimeError(403, "ERR_NOT_HOST", "Only the host can force advance phase.");
+      }
+      if (match.config.phase1Duration !== "UNLIMITED") {
+        throw new MatchRuntimeError(
+          400,
+          "ERR_FORCE_ADVANCE_NOT_ALLOWED",
+          "Force advance is only allowed when phase1Duration is UNLIMITED.",
+        );
+      }
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_1_ACTION" ||
+        match.currentRound !== round
+      ) {
+        throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Not in matching PHASE_1_ACTION round.");
+      }
 
-    await this.resolveCurrentRound(match.matchId);
+      await this.resolveCurrentRoundUnlocked(match.matchId);
+    });
   }
 
   public async voteDraw(
@@ -837,120 +938,128 @@ export class MatchRuntimeService {
     round: number,
     accept: boolean,
   ): Promise<{ readonly finished: boolean }> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_1_ACTION" ||
-      match.currentRound !== round
-    ) {
-      throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Draw votes are only allowed in PHASE_1_ACTION.");
-    }
-
-    match.drawVotes.set(player.warlordId, accept);
-
-    const activePlayers = getActiveNonAfkPlayers(match);
-    const requiredVotes = getVoteDrawThreshold(
-      activePlayers.length,
-      match.stalemateCounter,
-      match.config.antiStalemateEnabled,
-    );
-    let yesVotes = 0;
-    for (const active of activePlayers) {
-      if (match.drawVotes.get(active.warlordId) === true) {
-        yesVotes += 1;
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_1_ACTION" ||
+        match.currentRound !== round
+      ) {
+        throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Draw votes are only allowed in PHASE_1_ACTION.");
       }
-    }
 
-    if (requiredVotes > 0 && yesVotes >= requiredVotes) {
-      const winnerWarlordIds = match.players
-        .filter((p) => p.status === "ALIVE")
-        .map((p) => p.warlordId)
-        .sort((a, b) => a.localeCompare(b));
-      await this.finishMatch(match, "VOTE_DRAW", winnerWarlordIds);
-      return { finished: true };
-    }
+      match.drawVotes.set(player.warlordId, accept);
 
-    await this.emitMatchStateToAllUsers(match);
-    return { finished: false };
+      const activePlayers = getActiveNonAfkPlayers(match);
+      const requiredVotes = getVoteDrawThreshold(
+        activePlayers.length,
+        match.stalemateCounter,
+        match.config.antiStalemateEnabled,
+      );
+      let yesVotes = 0;
+      for (const active of activePlayers) {
+        if (match.drawVotes.get(active.warlordId) === true) {
+          yesVotes += 1;
+        }
+      }
+
+      if (requiredVotes > 0 && yesVotes >= requiredVotes) {
+        const winnerWarlordIds = match.players
+          .filter((p) => p.status === "ALIVE")
+          .map((p) => p.warlordId)
+          .sort((a, b) => a.localeCompare(b));
+        await this.finishMatch(match, "VOTE_DRAW", winnerWarlordIds);
+        return { finished: true };
+      }
+
+      await this.emitMatchStateToAllUsers(match);
+      return { finished: false };
+    });
   }
 
   public async surrender(matchId: string, userId: string): Promise<{ readonly finished: boolean }> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (match.status !== "ACTIVE") {
-      throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Match is no longer active.");
-    }
+      if (match.status !== "ACTIVE") {
+        throw new MatchRuntimeError(409, "ERR_PHASE_LOCKED", "Match is no longer active.");
+      }
 
-    const afterSurrender = applyAfkSurrender(buildCoreGameState(match), player.warlordId);
-    match.units = afterSurrender.units.map((u) => ({ ...u }));
-    match.cities = afterSurrender.cities.map((c) => ({ ...c }));
-    match.eliminatedWarlords = [...afterSurrender.eliminatedWarlords];
-    // Explicitly preserve stalemateCounter (GDD v7.6 section 9 / Case 40)
-    match.stalemateCounter = afterSurrender.stalemateCounter;
+      const afterSurrender = applyAfkSurrender(buildCoreGameState(match), player.warlordId);
+      match.units = afterSurrender.units.map((u) => ({ ...u }));
+      match.cities = afterSurrender.cities.map((c) => ({ ...c }));
+      match.eliminatedWarlords = [...afterSurrender.eliminatedWarlords];
+      // Explicitly preserve stalemateCounter (GDD v7.6 section 9 / Case 40)
+      match.stalemateCounter = afterSurrender.stalemateCounter;
 
-    player.status = "SURRENDERED";
-    match.lockedWarlords.delete(player.warlordId);
-    match.draftOrdersByWarlord.delete(player.warlordId);
-    match.drawVotes.delete(player.warlordId);
-    match.buildSubmissions.delete(player.warlordId);
+      player.status = "SURRENDERED";
+      match.lockedWarlords.delete(player.warlordId);
+      match.draftOrdersByWarlord.delete(player.warlordId);
+      match.drawVotes.delete(player.warlordId);
+      match.buildSubmissions.delete(player.warlordId);
 
-    await this.chatHook.onPlayerEliminated(match.matchId, player.userId, player.warlordId);
+      await this.chatHook.onPlayerEliminated(match.matchId, player.userId, player.warlordId);
 
-    const aliveWarlords = match.players
-      .filter((p) => p.status === "ALIVE")
-      .map((p) => p.warlordId);
+      const aliveWarlords = match.players
+        .filter((p) => p.status === "ALIVE")
+        .map((p) => p.warlordId);
 
-    const endEval = evaluateMatchEnd({
-      state: buildCoreGameState(match),
-      aliveWarlords,
-    });
-    if (endEval.finished && endEval.reason) {
-      await this.finishMatch(match, endEval.reason, endEval.winnerWarlordIds);
-      return { finished: true };
-    }
-
-    await this.repo.persistMatchPhaseUpdate({
-      matchId: match.matchId,
-      currentRound: match.currentRound,
-      currentPhase: match.currentPhase,
-      phaseEndsAt: match.phaseEndsAt,
-      players: toPersistedPlayers(match.players),
-      latestState: serializeMatchState(match),
-    });
-
-    if (match.currentPhase === "PHASE_1_ACTION") {
-      const progress = getLockProgress(match);
-      this.broadcaster.emitOrderLockProgress(match.matchId, {
-        round: match.currentRound,
-        lockedCount: progress.lockedCount,
-        activeCount: progress.activeCount,
+      const endEval = evaluateMatchEnd({
+        state: buildCoreGameState(match),
+        aliveWarlords,
       });
-      if (progress.activeCount > 0 && progress.lockedCount >= progress.activeCount) {
-        this.clearTimer(match.matchId);
-        await this.resolveCurrentRound(match.matchId);
-        const latest = this.activeMatches.get(match.matchId);
-        return { finished: latest?.status === "FINISHED" };
+      if (endEval.finished && endEval.reason) {
+        await this.finishMatch(match, endEval.reason, endEval.winnerWarlordIds);
+        return { finished: true };
       }
-    }
 
-    if (match.currentPhase === "PHASE_2_BUILD_DISBAND") {
-      const needing = computePlayersRequiringBuild(match);
-      const allSubmitted = needing.every((p) => match.buildSubmissions.has(p.warlordId));
-      if (allSubmitted) {
-        this.clearTimer(match.matchId);
-        await this.finalizeBuildDisbandPhase(match.matchId);
-        return { finished: false };
+      await this.repo.persistMatchPhaseUpdate({
+        matchId: match.matchId,
+        currentRound: match.currentRound,
+        currentPhase: match.currentPhase,
+        phaseEndsAt: match.phaseEndsAt,
+        players: toPersistedPlayers(match.players),
+        latestState: serializeMatchState(match),
+      });
+
+      if (match.currentPhase === "PHASE_1_ACTION") {
+        const progress = getLockProgress(match);
+        this.broadcaster.emitOrderLockProgress(match.matchId, {
+          round: match.currentRound,
+          lockedCount: progress.lockedCount,
+          activeCount: progress.activeCount,
+        });
+        if (progress.activeCount > 0 && progress.lockedCount >= progress.activeCount) {
+          this.clearTimer(match.matchId);
+          await this.resolveCurrentRoundUnlocked(match.matchId);
+          const latest = this.activeMatches.get(match.matchId);
+          return { finished: latest?.status === "FINISHED" };
+        }
       }
-    }
 
-    await this.emitMatchStateToAllUsers(match);
-    return { finished: false };
+      if (match.currentPhase === "PHASE_2_BUILD_DISBAND") {
+        const needing = computePlayersRequiringBuild(match);
+        const allSubmitted = needing.every((p) => match.buildSubmissions.has(p.warlordId));
+        if (allSubmitted) {
+          this.clearTimer(match.matchId);
+          await this.finalizeBuildDisbandPhaseUnlocked(match.matchId);
+          return { finished: false };
+        }
+      }
+
+      await this.emitMatchStateToAllUsers(match);
+      return { finished: false };
+    });
   }
 
   public async resolveCurrentRound(matchId: string): Promise<void> {
+    return this.withMatchLock(matchId, () => this.resolveCurrentRoundUnlocked(matchId));
+  }
+
+  private async resolveCurrentRoundUnlocked(matchId: string): Promise<void> {
     const match = this.activeMatches.get(matchId);
     if (!match || match.status !== "ACTIVE" || match.resolving) return;
     if (match.currentPhase !== "PHASE_1_ACTION") return;
@@ -1174,45 +1283,51 @@ export class MatchRuntimeService {
     round: number,
     provinceIds: readonly string[],
   ): Promise<{ readonly finalized: boolean }> {
-    const match = await this.getOrLoadMatch(matchId);
-    const player = this.assertAlivePlayer(match, userId);
+    return this.withMatchLock(matchId, async () => {
+      const match = await this.getOrLoadMatch(matchId);
+      const player = this.assertAlivePlayer(match, userId);
 
-    if (
-      match.status !== "ACTIVE" ||
-      match.currentPhase !== "PHASE_2_BUILD_DISBAND" ||
-      match.currentRound !== round
-    ) {
-      throw new MatchRuntimeError(
-        409,
-        "ERR_PHASE_LOCKED",
-        "Build/disband submissions are only accepted during PHASE_2_BUILD_DISBAND.",
-      );
-    }
+      if (
+        match.status !== "ACTIVE" ||
+        match.currentPhase !== "PHASE_2_BUILD_DISBAND" ||
+        match.currentRound !== round
+      ) {
+        throw new MatchRuntimeError(
+          409,
+          "ERR_PHASE_LOCKED",
+          "Build/disband submissions are only accepted during PHASE_2_BUILD_DISBAND.",
+        );
+      }
 
-    const coreState = buildCoreGameState(match);
-    const validation = validateBuildDisband(coreState, player.warlordId, provinceIds);
-    if (!validation.valid) {
-      throw new MatchRuntimeError(
-        400,
-        "ERR_INVALID_BUILD",
-        validation.reason ?? "Invalid build/disband selection.",
-      );
-    }
+      const coreState = buildCoreGameState(match);
+      const validation = validateBuildDisband(coreState, player.warlordId, provinceIds);
+      if (!validation.valid) {
+        throw new MatchRuntimeError(
+          400,
+          "ERR_INVALID_BUILD",
+          validation.reason ?? "Invalid build/disband selection.",
+        );
+      }
 
-    match.buildSubmissions.set(player.warlordId, [...provinceIds]);
+      match.buildSubmissions.set(player.warlordId, [...provinceIds]);
 
-    const needing = computePlayersRequiringBuild(match);
-    const allSubmitted = needing.every((p) => match.buildSubmissions.has(p.warlordId));
-    if (allSubmitted) {
-      this.clearTimer(match.matchId);
-      await this.finalizeBuildDisbandPhase(match.matchId);
-      return { finalized: true };
-    }
+      const needing = computePlayersRequiringBuild(match);
+      const allSubmitted = needing.every((p) => match.buildSubmissions.has(p.warlordId));
+      if (allSubmitted) {
+        this.clearTimer(match.matchId);
+        await this.finalizeBuildDisbandPhaseUnlocked(match.matchId);
+        return { finalized: true };
+      }
 
-    return { finalized: false };
+      return { finalized: false };
+    });
   }
 
   public async finalizeBuildDisbandPhase(matchId: string): Promise<void> {
+    return this.withMatchLock(matchId, () => this.finalizeBuildDisbandPhaseUnlocked(matchId));
+  }
+
+  private async finalizeBuildDisbandPhaseUnlocked(matchId: string): Promise<void> {
     const match = this.activeMatches.get(matchId);
     if (!match || match.status !== "ACTIVE" || match.resolving) return;
     if (match.currentPhase !== "PHASE_2_BUILD_DISBAND") return;

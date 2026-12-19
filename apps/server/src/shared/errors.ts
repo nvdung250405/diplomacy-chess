@@ -63,6 +63,12 @@ export function zodErrorToAppError(
   });
 }
 
+export function isPgUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; cause?: { code?: unknown } };
+  return record.code === "23505" || record.cause?.code === "23505";
+}
+
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError | AppError | ZodError | Error, request, reply) => {
     if (error instanceof AppError) {
@@ -100,6 +106,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
         .send(buildErrorBody(code, fastifyErr.message || "Request error.", String(request.id)));
     }
 
+    request.log.error({ err: error }, "Unhandled internal server error");
     return reply
       .code(500)
       .send(buildErrorBody("ERR_INTERNAL", "Internal server error.", String(request.id)));

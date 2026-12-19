@@ -1,5 +1,6 @@
 import type { RoomStatus } from "@diplomacy-chess/game-core";
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { AppError, isPgUniqueViolation } from "../../shared/errors.js";
 import type { AppDatabase } from "../persistence-replay/db.js";
 import { matches, matchPlayers, roomMembers, rooms, users } from "../persistence-replay/schema.js";
 import type {
@@ -164,32 +165,40 @@ export class PgLobbyRepository implements LobbyRepository {
   }
 
   public async createRoomWithHost(input: CreateRoomRepoInput): Promise<RoomWithMembers> {
-    const roomId = await this.db.transaction(async (tx) => {
-      const [insertedRoom] = await tx
-        .insert(rooms)
-        .values({
-          roomCode: input.roomCode.toUpperCase(),
-          hostUserId: input.hostUserId,
-          status: "OPEN",
-          isPublic: input.isPublic,
-          preset: input.preset,
-          mapSeed: input.mapSeed,
-          configJson: input.config,
-        })
-        .returning({ id: rooms.id });
+    let roomId: string;
+    try {
+      roomId = await this.db.transaction(async (tx) => {
+        const [insertedRoom] = await tx
+          .insert(rooms)
+          .values({
+            roomCode: input.roomCode.toUpperCase(),
+            hostUserId: input.hostUserId,
+            status: "OPEN",
+            isPublic: input.isPublic,
+            preset: input.preset,
+            mapSeed: input.mapSeed,
+            configJson: input.config,
+          })
+          .returning({ id: rooms.id });
 
-      if (!insertedRoom) {
-        throw new Error("Failed to create room.");
-      }
+        if (!insertedRoom) {
+          throw new Error("Failed to create room.");
+        }
 
-      await tx.insert(roomMembers).values({
-        roomId: insertedRoom.id,
-        userId: input.hostUserId,
-        isReady: false,
+        await tx.insert(roomMembers).values({
+          roomId: insertedRoom.id,
+          userId: input.hostUserId,
+          isReady: false,
+        });
+
+        return insertedRoom.id;
       });
-
-      return insertedRoom.id;
-    });
+    } catch (error) {
+      if (isPgUniqueViolation(error)) {
+        throw new AppError(409, "ERR_CONFLICT", "Room code already exists.");
+      }
+      throw error;
+    }
 
     const hydrated = await this.hydrateRoom(roomId);
     if (!hydrated) {
@@ -214,15 +223,48 @@ export class PgLobbyRepository implements LobbyRepository {
   }
 
   public async addRoomMember(roomId: string, userId: string): Promise<RoomWithMembers | null> {
-    await this.db
-      .insert(roomMembers)
-      .values({
-        roomId,
-        userId,
-        isReady: false,
-      })
-      .onConflictDoNothing({ target: [roomMembers.roomId, roomMembers.userId] });
+    const found = await this.db.transaction(async (tx) => {
+      const [roomRow] = await tx
+        .select({
+          id: rooms.id,
+          status: rooms.status,
+          configJson: rooms.configJson,
+        })
+        .from(rooms)
+        .where(eq(rooms.id, roomId))
+        .for("update");
 
+      if (!roomRow) return false;
+      if (roomRow.status !== "OPEN") {
+        throw new AppError(409, "ERR_ROOM_NOT_OPEN", "Cannot join a room that is not OPEN.");
+      }
+
+      const existingMembers = await tx
+        .select({ userId: roomMembers.userId })
+        .from(roomMembers)
+        .where(eq(roomMembers.roomId, roomId));
+
+      if (existingMembers.some((m) => m.userId === userId)) {
+        return true;
+      }
+
+      if (existingMembers.length >= roomRow.configJson.mapSize) {
+        throw new AppError(409, "ERR_ROOM_FULL", "Room has reached maximum player capacity.");
+      }
+
+      await tx
+        .insert(roomMembers)
+        .values({
+          roomId,
+          userId,
+          isReady: false,
+        })
+        .onConflictDoNothing({ target: [roomMembers.roomId, roomMembers.userId] });
+
+      return true;
+    });
+
+    if (!found) return null;
     return this.hydrateRoom(roomId);
   }
 
@@ -254,11 +296,11 @@ export class PgLobbyRepository implements LobbyRepository {
       const [roomRow] = await tx
         .update(rooms)
         .set({ status: "IN_GAME" })
-        .where(eq(rooms.id, input.roomId))
+        .where(and(eq(rooms.id, input.roomId), eq(rooms.status, "OPEN")))
         .returning({ roomCode: rooms.roomCode });
 
       if (!roomRow) {
-        throw new Error("Room not found when starting match.");
+        throw new AppError(409, "ERR_ROOM_NOT_OPEN", "Room is no longer OPEN.");
       }
 
       const [matchRow] = await tx

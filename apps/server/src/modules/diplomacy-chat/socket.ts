@@ -1,6 +1,8 @@
 import { WarlordIdSchema } from "@diplomacy-chess/game-core";
+import type { FastifyBaseLogger } from "fastify";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { z } from "zod";
+import { RateLimiter, type RateLimitConfig } from "../../shared/rate-limit.js";
 import type { AuthenticatedUser } from "../auth/index.js";
 import { DiplomacyChatError, type DiplomacyChatService } from "./service.js";
 import type { ChatSocketErrorCode } from "./types.js";
@@ -69,19 +71,40 @@ function emitChatError(socket: Socket, code: ChatSocketErrorCode, message: strin
   socket.emit("socket:error", { code, message });
 }
 
-function handleChatError(socket: Socket, error: unknown): void {
+function handleChatError(
+  socket: Socket,
+  error: unknown,
+  logger?: FastifyBaseLogger,
+): void {
   if (error instanceof DiplomacyChatError) {
     emitChatError(socket, error.code, error.message);
     return;
   }
-  const message = error instanceof Error ? error.message : "Unexpected chat error.";
-  emitChatError(socket, "ERR_NOT_FOUND", message);
+  if (logger) {
+    logger.error({ err: error }, "Unhandled chat socket error");
+  } else {
+    console.error("[chat-socket] Unhandled error:", error);
+  }
+  emitChatError(socket, "ERR_INTERNAL", "Internal server error.");
+}
+
+export interface ChatSocketGatewayOptions {
+  readonly logger?: FastifyBaseLogger;
+  readonly messageRateLimit?: RateLimitConfig;
+  readonly createChannelRateLimit?: RateLimitConfig;
 }
 
 export function attachChatSocketGateway(
   io: SocketIOServer,
   chatService: DiplomacyChatService,
+  options: ChatSocketGatewayOptions = {},
 ): void {
+  const logger = options.logger;
+  const messageLimiter = new RateLimiter(options.messageRateLimit ?? { max: 30, windowMs: 10_000 });
+  const createChannelLimiter = new RateLimiter(
+    options.createChannelRateLimit ?? { max: 10, windowMs: 60_000 },
+  );
+
   // Move live sockets immediately when a player is eliminated or surrenders
   chatService.setSpectatorTransitionHandler((matchId, userId) => {
     const userRoom = matchUserRoom(matchId, userId);
@@ -94,6 +117,11 @@ export function attachChatSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitChatError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!messageLimiter.consume(`chat:send:${user.userId}`).allowed) {
+        emitChatError(socket, "ERR_RATE_LIMITED", "Too many chat messages. Please slow down.");
         return;
       }
 
@@ -115,7 +143,7 @@ export function attachChatSocketGateway(
           : matchAliveRoom(parsed.data.matchId);
         io.to(targetRoom).emit("chat:public:message", result.message);
       } catch (error) {
-        handleChatError(socket, error);
+        handleChatError(socket, error, logger);
       }
     });
 
@@ -123,6 +151,15 @@ export function attachChatSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitChatError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!createChannelLimiter.consume(`chat:create:${user.userId}`).allowed) {
+        emitChatError(
+          socket,
+          "ERR_RATE_LIMITED",
+          "Too many channel creation requests. Please slow down.",
+        );
         return;
       }
 
@@ -145,7 +182,7 @@ export function attachChatSocketGateway(
           );
         }
       } catch (error) {
-        handleChatError(socket, error);
+        handleChatError(socket, error, logger);
       }
     });
 
@@ -153,6 +190,11 @@ export function attachChatSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitChatError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!messageLimiter.consume(`chat:send:${user.userId}`).allowed) {
+        emitChatError(socket, "ERR_RATE_LIMITED", "Too many chat messages. Please slow down.");
         return;
       }
 
@@ -177,7 +219,7 @@ export function attachChatSocketGateway(
           );
         }
       } catch (error) {
-        handleChatError(socket, error);
+        handleChatError(socket, error, logger);
       }
     });
 
@@ -185,6 +227,11 @@ export function attachChatSocketGateway(
       const user = getSocketUser(socket);
       if (!user) {
         emitChatError(socket, "ERR_UNAUTHORIZED", "Authentication required.");
+        return;
+      }
+
+      if (!messageLimiter.consume(`chat:send:${user.userId}`).allowed) {
+        emitChatError(socket, "ERR_RATE_LIMITED", "Too many chat messages. Please slow down.");
         return;
       }
 
@@ -205,7 +252,7 @@ export function attachChatSocketGateway(
           result.message,
         );
       } catch (error) {
-        handleChatError(socket, error);
+        handleChatError(socket, error, logger);
       }
     });
 
@@ -234,7 +281,7 @@ export function attachChatSocketGateway(
           messages,
         });
       } catch (error) {
-        handleChatError(socket, error);
+        handleChatError(socket, error, logger);
       }
     });
   });

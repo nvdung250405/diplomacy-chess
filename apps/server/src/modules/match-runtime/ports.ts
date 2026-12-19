@@ -91,6 +91,11 @@ export type ChatChannelsLoader = (
   viewerUserId: string,
 ) => Promise<readonly ChatChannelSummary[]>;
 
+export type BatchChatChannelsLoader = (
+  matchId: string,
+  viewerUserIds: readonly string[],
+) => Promise<ReadonlyMap<string, readonly ChatChannelSummary[]>>;
+
 export interface OrderLockProgressPayload {
   readonly round: number;
   readonly lockedCount: number;
