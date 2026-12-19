@@ -1,14 +1,15 @@
-import type {
-  CityOwnershipState,
-  DynamicRelicDropPoint,
-  OrderValidationResult,
-  RelicPathValidationInput,
-  RelicPluginHooks,
-  RelicPostResolveInput,
-  RelicPostResolveResult,
-  RelicStrengthInput,
-  RelicType,
-  WarlordId,
+import {
+  compareAscii,
+  type CityOwnershipState,
+  type DynamicRelicDropPoint,
+  type OrderValidationResult,
+  type RelicPathValidationInput,
+  type RelicPluginHooks,
+  type RelicPostResolveInput,
+  type RelicPostResolveResult,
+  type RelicStrengthInput,
+  type RelicType,
+  type WarlordId,
 } from "../contracts/index.js";
 import { bfsGraph, buildMapGraphIndex, getCrossbowReachable } from "../map-engine/index.js";
 
@@ -52,6 +53,25 @@ function shouldSpawnDynamicDrop(
   return false;
 }
 
+function hasValidIronHorseBuffer(
+  landAdj: ReadonlyMap<string, ReadonlySet<string>>,
+  unitByProvince: ReadonlyMap<string, WarlordId>,
+  warlordId: WarlordId,
+  originNbrs: ReadonlySet<string> | undefined,
+  targetProvinceId: string,
+): boolean {
+  const targetNbrs = landAdj.get(targetProvinceId);
+  if (!originNbrs || !targetNbrs) return false;
+  for (const mid of originNbrs) {
+    if (!targetNbrs.has(mid)) continue;
+    const midOwner = unitByProvince.get(mid);
+    if (midOwner === undefined || midOwner === warlordId) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Full Mythic Relics plugin implementing GDD v7.6 sections 6.1, 6.2 & 6.3.
  */
@@ -83,6 +103,10 @@ export const FullRelicPlugin: RelicPluginHooks = {
     }
 
     const graph = buildMapGraphIndex(state.map);
+    if (!graph.provinceById.has(targetProvinceId)) {
+      return invalidResult(input, "OUT_OF_RANGE");
+    }
+
     const unitByProvince = new Map<string, WarlordId>(
       state.units.map((u) => [u.provinceId, u.warlordId]),
     );
@@ -101,20 +125,7 @@ export const FullRelicPlugin: RelicPluginHooks = {
 
       // Must exist at least 1 shortest path origin -> mid -> target with empty or friendly buffer (Case 37)
       const originNbrs = graph.landAdj.get(unitProvinceId);
-      const targetNbrs = graph.landAdj.get(targetProvinceId);
-      let hasValidBuffer = false;
-      if (originNbrs && targetNbrs) {
-        for (const mid of originNbrs) {
-          if (!targetNbrs.has(mid)) continue;
-          const midOwner = unitByProvince.get(mid);
-          if (midOwner === undefined || midOwner === warlordId) {
-            hasValidBuffer = true;
-            break;
-          }
-        }
-      }
-
-      if (!hasValidBuffer) {
+      if (!hasValidIronHorseBuffer(graph.landAdj, unitByProvince, warlordId, originNbrs, targetProvinceId)) {
         return invalidResult(input, "BLOCKED_BUFFER");
       }
 
@@ -147,6 +158,77 @@ export const FullRelicPlugin: RelicPluginHooks = {
     }
 
     return invalidResult(input, "OUT_OF_RANGE");
+  },
+
+  getValidTargets(input: Omit<RelicPathValidationInput, "targetProvinceId">): string[] {
+    const { state, warlordId, unitProvinceId, actionType, relic } = input;
+
+    if (relic === null || state.config.relicMode === "OFF") {
+      return [];
+    }
+
+    if (
+      (relic === "CO_LOA_SEAL" && actionType === "ATTACK") ||
+      (relic === "MAGIC_CROSSBOW" && actionType === "DEFEND")
+    ) {
+      return [];
+    }
+
+    const bag = state.relicBags[warlordId] ?? [];
+    if (!bag.includes(relic)) {
+      return [];
+    }
+
+    const graph = buildMapGraphIndex(state.map);
+    const unitByProvince = new Map<string, WarlordId>(
+      state.units.map((u) => [u.provinceId, u.warlordId]),
+    );
+    const targets: string[] = [];
+
+    if (relic === "IRON_HORSE") {
+      const landDist = bfsGraph(graph.landAdj, [unitProvinceId], 2);
+      const originNbrs = graph.landAdj.get(unitProvinceId);
+      if (originNbrs) {
+        for (const [tid, dist] of landDist.entries()) {
+          if (dist !== 2) continue;
+          if (!graph.provinceById.has(tid)) continue;
+          if (actionType === "DEFEND" && !unitByProvince.has(tid)) continue;
+          if (hasValidIronHorseBuffer(graph.landAdj, unitByProvince, warlordId, originNbrs, tid)) {
+            targets.push(tid);
+          }
+        }
+      }
+      return targets.sort(compareAscii);
+    }
+
+    if (relic === "MAGIC_CROSSBOW") {
+      const reach = getCrossbowReachable(graph, unitProvinceId);
+      for (const tid of reach.cost1) {
+        if (!graph.provinceById.has(tid)) continue;
+        if (unitByProvince.get(tid) === warlordId) continue;
+        targets.push(tid);
+      }
+      for (const tid of reach.cost2) {
+        if (!graph.provinceById.has(tid)) continue;
+        if (unitByProvince.get(tid) === warlordId) continue;
+        targets.push(tid);
+      }
+      return targets.sort(compareAscii);
+    }
+
+    // CO_LOA_SEAL + DEFEND
+    if (graph.provinceById.has(unitProvinceId)) {
+      targets.push(unitProvinceId);
+    }
+    const adjacentLand = graph.landAdj.get(unitProvinceId);
+    if (adjacentLand) {
+      for (const tid of adjacentLand) {
+        if (tid !== unitProvinceId && graph.provinceById.has(tid) && unitByProvince.has(tid)) {
+          targets.push(tid);
+        }
+      }
+    }
+    return targets.sort(compareAscii);
   },
 
   computeStrength(input: RelicStrengthInput): number {
@@ -219,7 +301,7 @@ export const FullRelicPlugin: RelicPluginHooks = {
       }
     }
 
-    const sortedEnteredProvinces = [...newlyEntered.keys()].sort((a, b) => a.localeCompare(b));
+    const sortedEnteredProvinces = [...newlyEntered.keys()].sort(compareAscii);
 
     // 3. Process fixed city relics (only when relicClaimed === false and unit newly entered)
     const cityMap = new Map<string, CityOwnershipState>(
@@ -272,7 +354,7 @@ export const FullRelicPlugin: RelicPluginHooks = {
 
     // 5. Spawn new dynamic drop point at end of Phase 2 via Multi-source BFS
     const remainingDrops = [...dropMap.values()].sort((a, b) =>
-      a.provinceId.localeCompare(b.provinceId),
+      compareAscii(a.provinceId, b.provinceId),
     );
     const spawnedDynamicDrops: DynamicRelicDropPoint[] = [];
 
@@ -296,7 +378,7 @@ export const FullRelicPlugin: RelicPluginHooks = {
         .filter(
           (p) => p.sc === "none" && !nextUnitByProvince.has(p.id) && !dropMap.has(p.id),
         )
-        .sort((a, b) => a.id.localeCompare(b.id));
+        .sort((a, b) => compareAscii(a.id, b.id));
 
       let bestPid: string | null = null;
       let bestUnitDist = -1;
@@ -322,6 +404,7 @@ export const FullRelicPlugin: RelicPluginHooks = {
           spawnedRound: previousState.roundNumber,
         };
         remainingDrops.push(spawned);
+        remainingDrops.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
         spawnedDynamicDrops.push(spawned);
       }
     }

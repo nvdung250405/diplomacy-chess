@@ -1,5 +1,6 @@
 import {
   MAP_SIZE_SPECS,
+  compareAscii,
   type CoreGameState,
   type FinishReason,
   type MatchConfig,
@@ -66,7 +67,7 @@ function pickTopWarlords(
       winners.push(wl);
     }
   }
-  return winners.sort((a, b) => a.localeCompare(b));
+  return winners.sort(compareAscii);
 }
 
 /**
@@ -81,7 +82,15 @@ export function evaluateMatchEnd(input: EvaluateMatchEndInput): MatchEndEvaluati
   const { config } = state;
   const live = [...new Set(aliveWarlords)]
     .filter((wl) => !state.eliminatedWarlords.includes(wl))
-    .sort((a, b) => a.localeCompare(b));
+    .sort(compareAscii);
+
+  if (live.length === 0) {
+    return {
+      finished: true,
+      reason: "STALEMATE_AUTO_DRAW",
+      winnerWarlordIds: [],
+    };
+  }
 
   const cityCounts = getCityCounts(state, live);
   const threshold = getWinThreshold(config);

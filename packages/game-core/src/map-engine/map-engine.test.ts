@@ -138,4 +138,22 @@ describe("map-engine v2.5.0", () => {
     expect(reach.dist.has("H")).toBe(false);
     expect(reach.dist.has("I")).toBe(false);
   });
+
+  it("caches buildMapGraphIndex by (provinces, edges) reference pair across wrapper objects", () => {
+    const snapshot = generateValidatedMap(5, 101);
+    const wrappedA = { provinces: snapshot.provinces, edges: snapshot.edges };
+    const wrappedB = { provinces: snapshot.provinces, edges: snapshot.edges };
+    const indexFromSnapshot = buildMapGraphIndex(snapshot);
+    const indexA = buildMapGraphIndex(wrappedA);
+    const indexB = buildMapGraphIndex(wrappedB);
+
+    expect(indexA).toBe(indexFromSnapshot);
+    expect(indexB).toBe(indexFromSnapshot);
+
+    const clonedEdges = { provinces: snapshot.provinces, edges: [...snapshot.edges] };
+    expect(buildMapGraphIndex(clonedEdges)).not.toBe(indexFromSnapshot);
+
+    const clonedProvinces = { provinces: [...snapshot.provinces], edges: snapshot.edges };
+    expect(buildMapGraphIndex(clonedProvinces)).not.toBe(indexFromSnapshot);
+  });
 });

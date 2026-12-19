@@ -1,11 +1,12 @@
-import type {
-  ActionType,
-  CoreGameState,
-  OrderValidationResult,
-  RelicPathValidationInput,
-  RelicPluginHooks,
-  RelicType,
-  WarlordId,
+import {
+  compareAscii,
+  type ActionType,
+  type CoreGameState,
+  type OrderValidationResult,
+  type RelicPathValidationInput,
+  type RelicPluginHooks,
+  type RelicType,
+  type WarlordId,
 } from "../contracts/index.js";
 import { buildMapGraphIndex } from "../map-engine/index.js";
 
@@ -134,7 +135,19 @@ export function getValidTargets(
         }
       }
     }
-    return targets.sort((a, b) => a.localeCompare(b));
+    return targets.sort(compareAscii);
+  }
+
+  if (hooks.getValidTargets) {
+    return [
+      ...hooks.getValidTargets({
+        state,
+        warlordId,
+        unitProvinceId,
+        actionType,
+        relic,
+      }),
+    ].sort(compareAscii);
   }
 
   for (const province of state.map.provinces) {
@@ -150,5 +163,5 @@ export function getValidTargets(
       targets.push(province.id);
     }
   }
-  return targets.sort((a, b) => a.localeCompare(b));
+  return targets.sort(compareAscii);
 }

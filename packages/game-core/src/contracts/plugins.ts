@@ -94,6 +94,7 @@ export interface RelicPostResolveResult {
 export interface RelicPluginHooks {
   readonly name: string;
   validatePath(input: RelicPathValidationInput): OrderValidationResult;
+  getValidTargets?(input: Omit<RelicPathValidationInput, "targetProvinceId">): string[];
   computeStrength(input: RelicStrengthInput): number;
   postResolve(input: RelicPostResolveInput): RelicPostResolveResult;
 }

@@ -160,4 +160,21 @@ describe("match-lifecycle", () => {
       shouldAutoSurrender: false,
     });
   });
+
+  it("finishes as STALEMATE_AUTO_DRAW with empty winners when no alive warlords remain", () => {
+    const state = makeState({}, [], {
+      eliminatedWarlords: [A, B],
+      stalemateCounter: 0,
+    });
+    expect(evaluateMatchEnd({ state, aliveWarlords: [A, B] })).toEqual({
+      finished: true,
+      reason: "STALEMATE_AUTO_DRAW",
+      winnerWarlordIds: [],
+    });
+    expect(evaluateMatchEnd({ state, aliveWarlords: [] })).toEqual({
+      finished: true,
+      reason: "STALEMATE_AUTO_DRAW",
+      winnerWarlordIds: [],
+    });
+  });
 });
