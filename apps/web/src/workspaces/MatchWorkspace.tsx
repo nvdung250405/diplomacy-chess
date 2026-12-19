@@ -1,12 +1,14 @@
 import {
   createRelicPlugin,
   getValidTargets,
+  type RelicType,
   type RoundResolution,
   type WarlordId,
 } from "@diplomacy-chess/game-core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { MapBoardSvg } from "../modules/board-renderer/index.js";
+import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal.js";
+import { MapBoardSvg, type MapBoardSvgHandle } from "../modules/board-renderer/index.js";
 import {
   ChatHeadsDock,
   PublicChatOverlay,
@@ -22,13 +24,16 @@ import {
   useMatchStore,
 } from "../modules/lobby-network/index.js";
 import {
+  MatchActionDock,
   MatchFinishedModal,
   MatchHeaderBar,
   OrderCommandBar,
   ReplayBar,
   ReportModal,
   TacticalSidebar,
+  getRelicAvailability,
   getReplayRoundNumbers,
+  pickNextUnitByTab,
   type ReportModalTarget,
 } from "../modules/tactical-controls/index.js";
 
@@ -36,6 +41,24 @@ export interface MatchWorkspaceProps {
   readonly onBackToLobby: () => void;
   readonly onOpenFullReplay: (matchId: string) => void;
   readonly onNotify: (msg: string) => void;
+}
+
+const PAN_STEP_PX = 80;
+const RELIC_BY_KEY: Readonly<Record<string, RelicType>> = {
+  "3": "IRON_HORSE",
+  "4": "MAGIC_CROSSBOW",
+  "5": "CO_LOA_SEAL",
+};
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT" ||
+    el.isContentEditable
+  );
 }
 
 export default function MatchWorkspace({
@@ -110,7 +133,11 @@ export default function MatchWorkspace({
   const handleProvinceShiftClick = useChatStore((s) => s.handleProvinceShiftClick);
   const setChatMatchContext = useChatStore((s) => s.setMatchContext);
   const publicChatExpanded = useChatStore((s) => s.publicExpanded);
+  const setPublicChatExpanded = useChatStore((s) => s.setPublicExpanded);
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [keyboardTargetProvinceId, setKeyboardTargetProvinceId] = useState<string | null>(null);
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayRounds, setReplayRounds] = useState<number[]>([]);
   const [replaySelectedRound, setReplaySelectedRound] = useState<number | null>(null);
@@ -119,6 +146,7 @@ export default function MatchWorkspace({
   const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
   const [resolvedHostUserId, setResolvedHostUserId] = useState<string | null>(null);
 
+  const mapRef = useRef<MapBoardSvgHandle | null>(null);
   const replayAbortRef = useRef<AbortController | null>(null);
   const replaySeqRef = useRef(0);
 
@@ -142,6 +170,11 @@ export default function MatchWorkspace({
     };
   }, []);
 
+  // Reset keyboard target highlight whenever selection/action/relic/phase changes
+  useEffect(() => {
+    setKeyboardTargetProvinceId(null);
+  }, [selectedUnitProvinceId, selectedAction, selectedRelic, matchState?.currentPhase]);
+
   const closeReplay = useCallback((): void => {
     replayAbortRef.current?.abort();
     replaySeqRef.current += 1;
@@ -150,23 +183,6 @@ export default function MatchWorkspace({
     setReplaySelectedRound(null);
     setReplayLoading(false);
   }, []);
-
-  // Unified Escape shortcut: deselect unit or close in-match Replay bar
-  useEffect(() => {
-    const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key !== "Escape") return;
-      if (reportTarget || publicChatExpanded) return;
-      if (selectedUnitProvinceId !== null) {
-        ev.preventDefault();
-        selectUnit(null);
-      } else if (replayOpen) {
-        ev.preventDefault();
-        closeReplay();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [reportTarget, publicChatExpanded, selectedUnitProvinceId, replayOpen, selectUnit, closeReplay]);
 
   // Restore hostUserId if the user refreshed directly on #/match/:id without room state in RAM
   const matchRoomCode = matchState?.roomCode ?? null;
@@ -197,26 +213,46 @@ export default function MatchWorkspace({
     return map;
   }, [mapSnapshot]);
 
-  const hostUserId = currentRoom?.hostUserId ?? resolvedHostUserId;
-  const isHost = Boolean(user && hostUserId && hostUserId === user.id);
-
-  if (loading || !mapSnapshot || !matchState || !coreState) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
-        Đang tải bản đồ và đồng bộ trạng thái trận đấu...
-      </div>
+  const currentValidTargets = useMemo(() => {
+    if (
+      !coreState ||
+      !matchState ||
+      matchState.viewerRole !== "PLAYER" ||
+      matchState.myWarlordId === null ||
+      matchState.currentPhase !== "PHASE_1_ACTION" ||
+      matchState.myOrdersLocked ||
+      !selectedUnitProvinceId
+    ) {
+      return [];
+    }
+    const hooks = createRelicPlugin(coreState.config);
+    return getValidTargets(
+      coreState,
+      matchState.myWarlordId,
+      selectedUnitProvinceId,
+      selectedAction,
+      selectedRelic,
+      hooks,
     );
-  }
+  }, [coreState, matchState, selectedUnitProvinceId, selectedAction, selectedRelic]);
 
-  const startNewReplayRequest = (): { seq: number; signal: AbortSignal } => {
+  const myUnitProvinceIds = useMemo(() => {
+    if (!matchState || !matchState.myWarlordId) return [];
+    return matchState.units
+      .filter((u) => u.warlordId === matchState.myWarlordId)
+      .map((u) => u.provinceId);
+  }, [matchState]);
+
+  const startNewReplayRequest = useCallback((): { seq: number; signal: AbortSignal } => {
     replayAbortRef.current?.abort();
     const controller = new AbortController();
     replayAbortRef.current = controller;
     replaySeqRef.current += 1;
     return { seq: replaySeqRef.current, signal: controller.signal };
-  };
+  }, []);
 
-  const openInMatchReplay = async (): Promise<void> => {
+  const openInMatchReplay = useCallback(async (): Promise<void> => {
+    if (!matchState) return;
     const { seq, signal } = startNewReplayRequest();
     selectUnit(null);
     setReplayOpen(true);
@@ -241,7 +277,315 @@ export default function MatchWorkspace({
         setReplayLoading(false);
       }
     }
-  };
+  }, [matchState, startNewReplayRequest, selectUnit, onNotify]);
+
+  const toggleReplay = useCallback((): void => {
+    if (replayOpen) {
+      closeReplay();
+    } else if (matchState?.lastRoundResolution) {
+      void openInMatchReplay();
+    }
+  }, [replayOpen, closeReplay, matchState?.lastRoundResolution, openInMatchReplay]);
+
+  const anyModalOpen = shortcutsOpen || reportTarget !== null || finishedPayload !== null;
+  const selectedUnitCanCommand = Boolean(
+    matchState &&
+      matchState.viewerRole === "PLAYER" &&
+      matchState.currentPhase === "PHASE_1_ACTION" &&
+      !matchState.myOrdersLocked &&
+      selectedUnitProvinceId !== null,
+  );
+
+  // Full keyboard shortcut controller (disabled while typing or modal open)
+  useEffect(() => {
+    if (!matchState) return;
+
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      // Escape priority chain: Modal -> PublicChat -> Deselect unit -> ReplayBar -> Drawer
+      if (ev.key === "Escape") {
+        if (shortcutsOpen) {
+          ev.preventDefault();
+          setShortcutsOpen(false);
+          return;
+        }
+        if (reportTarget !== null) {
+          return; // ReportModal handles its own Escape
+        }
+        if (publicChatExpanded) {
+          ev.preventDefault();
+          setPublicChatExpanded(false);
+          return;
+        }
+        if (selectedUnitProvinceId !== null) {
+          ev.preventDefault();
+          selectUnit(null);
+          return;
+        }
+        if (replayOpen) {
+          ev.preventDefault();
+          closeReplay();
+          return;
+        }
+        if (drawerOpen) {
+          ev.preventDefault();
+          setDrawerOpen(false);
+        }
+        return;
+      }
+
+      if (isEditableTarget(ev.target)) return;
+      if (reportTarget !== null || finishedPayload !== null) return;
+
+      // '?' toggles KeyboardShortcutsModal
+      if (ev.key === "?" || (ev.key === "/" && ev.shiftKey)) {
+        ev.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (shortcutsOpen) return;
+
+      // Ctrl+Enter locks/unlocks orders in Phase 1
+      if (
+        ev.key === "Enter" &&
+        (ev.ctrlKey || ev.metaKey) &&
+        matchState.viewerRole === "PLAYER" &&
+        matchState.currentPhase === "PHASE_1_ACTION" &&
+        matchState.matchStatus === "ACTIVE"
+      ) {
+        ev.preventDefault();
+        if (matchState.myOrdersLocked) unlockOrders();
+        else lockOrders();
+        return;
+      }
+
+      const lower = ev.key.toLowerCase();
+
+      // HUD toggles
+      if (lower === "o") {
+        ev.preventDefault();
+        setDrawerOpen((prev) => !prev);
+        return;
+      }
+      if (lower === "v" && matchState.lastRoundResolution) {
+        ev.preventDefault();
+        setShowLastRoundOverlay(!showLastRoundOverlay);
+        return;
+      }
+      if (lower === "h" && matchState.lastRoundResolution) {
+        ev.preventDefault();
+        toggleReplay();
+        return;
+      }
+      if (lower === "l") {
+        ev.preventDefault();
+        mapRef.current?.toggleLegend();
+        return;
+      }
+
+      // Map Zoom / Reset / Pan
+      if (ev.key === "+" || ev.key === "=") {
+        ev.preventDefault();
+        mapRef.current?.zoomIn();
+        return;
+      }
+      if (ev.key === "-" || ev.key === "_") {
+        ev.preventDefault();
+        mapRef.current?.zoomOut();
+        return;
+      }
+      if (ev.key === "0" || lower === "f") {
+        ev.preventDefault();
+        mapRef.current?.resetView();
+        return;
+      }
+      if (lower === "w") {
+        ev.preventDefault();
+        mapRef.current?.panBy(0, PAN_STEP_PX);
+        return;
+      }
+      if (lower === "s") {
+        ev.preventDefault();
+        mapRef.current?.panBy(0, -PAN_STEP_PX);
+        return;
+      }
+      if (lower === "a") {
+        ev.preventDefault();
+        mapRef.current?.panBy(PAN_STEP_PX, 0);
+        return;
+      }
+      if (lower === "d") {
+        ev.preventDefault();
+        mapRef.current?.panBy(-PAN_STEP_PX, 0);
+        return;
+      }
+
+      // Arrow keys pan map when no unit is selected
+      if (!selectedUnitCanCommand) {
+        if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          mapRef.current?.panBy(0, PAN_STEP_PX);
+          return;
+        }
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          mapRef.current?.panBy(0, -PAN_STEP_PX);
+          return;
+        }
+        if (ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          mapRef.current?.panBy(PAN_STEP_PX, 0);
+          return;
+        }
+        if (ev.key === "ArrowRight") {
+          ev.preventDefault();
+          mapRef.current?.panBy(-PAN_STEP_PX, 0);
+          return;
+        }
+      }
+
+      // Space: Lock / Unlock in Phase 1
+      if (
+        ev.key === " " &&
+        matchState.viewerRole === "PLAYER" &&
+        matchState.currentPhase === "PHASE_1_ACTION" &&
+        matchState.matchStatus === "ACTIVE"
+      ) {
+        ev.preventDefault();
+        if (matchState.myOrdersLocked) unlockOrders();
+        else lockOrders();
+        return;
+      }
+
+      // Tab / Shift+Tab: Cycle friendly units (prioritizing unordered units)
+      if (
+        ev.key === "Tab" &&
+        matchState.viewerRole === "PLAYER" &&
+        matchState.currentPhase === "PHASE_1_ACTION" &&
+        !matchState.myOrdersLocked &&
+        myUnitProvinceIds.length > 0
+      ) {
+        ev.preventDefault();
+        const orderedSet = new Set(draftOrders.map((o) => o.unitProvinceId));
+        const nextId = pickNextUnitByTab(
+          myUnitProvinceIds,
+          orderedSet,
+          selectedUnitProvinceId,
+          ev.shiftKey ? -1 : 1,
+        );
+        if (nextId) {
+          if (replayOpen) closeReplay();
+          selectUnit(nextId);
+        }
+        return;
+      }
+
+      // Unit command shortcuts when a unit is selected in Phase 1
+      if (!selectedUnitCanCommand || !selectedUnitProvinceId) return;
+
+      if (ev.key === "1" || lower === "q") {
+        ev.preventDefault();
+        setAction("ATTACK");
+        return;
+      }
+      if (ev.key === "2" || lower === "e") {
+        ev.preventDefault();
+        setAction("DEFEND");
+        return;
+      }
+      const mappedRelic = RELIC_BY_KEY[ev.key];
+      if (mappedRelic) {
+        ev.preventDefault();
+        const avail = getRelicAvailability(
+          matchState.myRelicBag,
+          draftOrders,
+          selectedAction,
+          matchState.config.relicMode,
+          selectedUnitProvinceId,
+        );
+        const opt = avail.find((o) => o.relic === mappedRelic);
+        if (opt && !opt.disabled) {
+          setRelic(selectedRelic === mappedRelic ? null : mappedRelic);
+        }
+        return;
+      }
+      if (
+        ev.key === "[" ||
+        ev.key === "]" ||
+        ev.key === "ArrowLeft" ||
+        ev.key === "ArrowRight" ||
+        ev.key === "ArrowUp" ||
+        ev.key === "ArrowDown"
+      ) {
+        if (currentValidTargets.length === 0) return;
+        ev.preventDefault();
+        const step = ev.key === "[" || ev.key === "ArrowLeft" || ev.key === "ArrowUp" ? -1 : 1;
+        setKeyboardTargetProvinceId((prev) => {
+          const idx = prev ? currentValidTargets.indexOf(prev) : -1;
+          if (idx === -1) {
+            return step === 1
+              ? (currentValidTargets[0] ?? null)
+              : (currentValidTargets[currentValidTargets.length - 1] ?? null);
+          }
+          const nextIdx = (idx + step + currentValidTargets.length) % currentValidTargets.length;
+          return currentValidTargets[nextIdx] ?? null;
+        });
+        return;
+      }
+      if (ev.key === "Enter" && keyboardTargetProvinceId) {
+        ev.preventDefault();
+        assignTarget(keyboardTargetProvinceId);
+        setKeyboardTargetProvinceId(null);
+        return;
+      }
+      if (ev.key === "Delete" || ev.key === "Backspace") {
+        ev.preventDefault();
+        removeOrder(selectedUnitProvinceId);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    matchState,
+    shortcutsOpen,
+    reportTarget,
+    finishedPayload,
+    publicChatExpanded,
+    setPublicChatExpanded,
+    selectedUnitProvinceId,
+    selectedUnitCanCommand,
+    selectedAction,
+    selectedRelic,
+    draftOrders,
+    myUnitProvinceIds,
+    currentValidTargets,
+    keyboardTargetProvinceId,
+    replayOpen,
+    drawerOpen,
+    showLastRoundOverlay,
+    selectUnit,
+    setAction,
+    setRelic,
+    assignTarget,
+    removeOrder,
+    lockOrders,
+    unlockOrders,
+    setShowLastRoundOverlay,
+    closeReplay,
+    toggleReplay,
+  ]);
+
+  const hostUserId = currentRoom?.hostUserId ?? resolvedHostUserId;
+  const isHost = Boolean(user && hostUserId && hostUserId === user.id);
+
+  if (loading || !mapSnapshot || !matchState || !coreState) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
+        Đang tải bản đồ và đồng bộ trạng thái trận đấu...
+      </div>
+    );
+  }
 
   const selectReplayRound = async (roundNumber: number): Promise<void> => {
     const { seq, signal } = startNewReplayRequest();
@@ -284,20 +628,9 @@ export default function MatchWorkspace({
       return;
     }
 
-    if (selectedUnitProvinceId) {
-      const hooks = createRelicPlugin(coreState.config);
-      const validTargets = getValidTargets(
-        coreState,
-        matchState.myWarlordId,
-        selectedUnitProvinceId,
-        selectedAction,
-        selectedRelic,
-        hooks,
-      );
-      if (validTargets.includes(provinceId)) {
-        assignTarget(provinceId);
-        return;
-      }
+    if (selectedUnitProvinceId && currentValidTargets.includes(provinceId)) {
+      assignTarget(provinceId);
+      return;
     }
 
     const unit = matchState.units.find((u) => u.provinceId === provinceId);
@@ -306,6 +639,48 @@ export default function MatchWorkspace({
     } else {
       selectUnit(null);
     }
+  };
+
+  const handleProvinceRightClick = (provinceId: string): void => {
+    if (
+      matchState.viewerRole !== "PLAYER" ||
+      matchState.currentPhase !== "PHASE_1_ACTION" ||
+      matchState.myOrdersLocked
+    ) {
+      return;
+    }
+    if (!provinceId) {
+      selectUnit(null);
+      return;
+    }
+    const hasDraft = draftOrders.some((o) => o.unitProvinceId === provinceId);
+    if (hasDraft) {
+      removeOrder(provinceId);
+      return;
+    }
+    if (selectedUnitProvinceId !== null) {
+      selectUnit(null);
+    }
+  };
+
+  const handleProvinceDoubleClick = (provinceId: string): void => {
+    if (
+      matchState.viewerRole !== "PLAYER" ||
+      matchState.myWarlordId === null ||
+      matchState.currentPhase !== "PHASE_1_ACTION" ||
+      matchState.myOrdersLocked
+    ) {
+      return;
+    }
+    const unit = matchState.units.find(
+      (u) => u.provinceId === provinceId && u.warlordId === matchState.myWarlordId,
+    );
+    if (!unit) return;
+    if (replayOpen) closeReplay();
+    selectUnit(provinceId);
+    setAction("DEFEND");
+    setRelic(null);
+    assignTarget(provinceId);
   };
 
   const handleReturn = (): void => {
@@ -333,102 +708,120 @@ export default function MatchWorkspace({
     });
   };
 
-  const selectedUnitCanCommand =
-    matchState.viewerRole === "PLAYER" &&
-    matchState.currentPhase === "PHASE_1_ACTION" &&
-    !matchState.myOrdersLocked &&
-    selectedUnitProvinceId !== null;
-
-  const displayedResolution = replayOpen && replayResolution ? replayResolution : matchState.lastRoundResolution;
+  const displayedResolution =
+    replayOpen && replayResolution ? replayResolution : matchState.lastRoundResolution;
   const displayedShowOverlay = (replayOpen && replayResolution !== null) || showLastRoundOverlay;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#2d515d] text-slate-100">
+      {/* Full-viewport interactive map */}
+      <div className="absolute inset-0">
+        <MapBoardSvg
+          ref={mapRef}
+          mapSnapshot={mapSnapshot}
+          mode="match"
+          coreState={coreState}
+          currentPhase={matchState.currentPhase}
+          myWarlordId={matchState.myWarlordId}
+          units={matchState.units}
+          cities={matchState.cities}
+          dynamicRelicDrops={matchState.dynamicRelicDrops}
+          draftOrders={draftOrders}
+          lastRoundResolution={displayedResolution}
+          showLastRoundOverlay={displayedShowOverlay}
+          selectedUnitProvinceId={selectedUnitProvinceId}
+          selectedAction={selectedAction}
+          selectedRelic={selectedRelic}
+          buildSelection={buildSelection}
+          keyboardTargetProvinceId={keyboardTargetProvinceId}
+          onProvinceClick={handleProvinceClick}
+          onProvinceShiftClick={handleProvinceShiftClick}
+          onProvinceRightClick={handleProvinceRightClick}
+          onProvinceDoubleClick={handleProvinceDoubleClick}
+        />
+      </div>
+
+      {/* Top Floating Bar */}
       <MatchHeaderBar
         matchState={matchState}
         clockOffsetMs={clockOffsetMs}
         connectionStatus={connectionStatus}
+        draftCount={draftOrders.length}
+        drawerOpen={drawerOpen}
+        replayOpen={replayOpen}
+        shortcutsOpen={shortcutsOpen}
+        onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+        onToggleReplay={toggleReplay}
+        onToggleShortcuts={() => setShortcutsOpen((prev) => !prev)}
         onBackToLobby={handleReturn}
       />
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-        <div className="relative min-h-[420px] p-3 lg:col-span-9">
-          <MapBoardSvg
-            mapSnapshot={mapSnapshot}
-            mode="match"
-            coreState={coreState}
-            currentPhase={matchState.currentPhase}
-            myWarlordId={matchState.myWarlordId}
-            units={matchState.units}
-            cities={matchState.cities}
-            dynamicRelicDrops={matchState.dynamicRelicDrops}
-            draftOrders={draftOrders}
-            lastRoundResolution={displayedResolution}
-            showLastRoundOverlay={displayedShowOverlay}
+      {/* Bottom-Center Dock (strictly 1 of 3 mutually exclusive modes) */}
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 -translate-x-1/2">
+        {replayOpen ? (
+          <ReplayBar
+            inline={true}
+            roundNumbers={replayRounds}
+            selectedRound={replaySelectedRound}
+            resolution={replayResolution}
+            isFullReplay={false}
+            loading={replayLoading}
+            onSelectRound={(n) => void selectReplayRound(n)}
+            onClose={closeReplay}
+          />
+        ) : selectedUnitCanCommand && selectedUnitProvinceId ? (
+          <OrderCommandBar
+            provinceName={provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
             selectedUnitProvinceId={selectedUnitProvinceId}
             selectedAction={selectedAction}
             selectedRelic={selectedRelic}
-            buildSelection={buildSelection}
-            onProvinceClick={handleProvinceClick}
-            onProvinceShiftClick={handleProvinceShiftClick}
+            relicBag={matchState.myRelicBag}
+            relicMode={matchState.config.relicMode}
+            draftOrders={draftOrders}
+            onSelectAction={setAction}
+            onSelectRelic={setRelic}
+            onCancel={() => selectUnit(null)}
           />
-
-          {!replayOpen && selectedUnitCanCommand && selectedUnitProvinceId && (
-            <OrderCommandBar
-              provinceName={provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
-              selectedUnitProvinceId={selectedUnitProvinceId}
-              selectedAction={selectedAction}
-              selectedRelic={selectedRelic}
-              relicBag={matchState.myRelicBag}
-              relicMode={matchState.config.relicMode}
-              draftOrders={draftOrders}
-              onSelectAction={setAction}
-              onSelectRelic={setRelic}
-              onCancel={() => selectUnit(null)}
-            />
-          )}
-
-          {replayOpen && (
-            <ReplayBar
-              roundNumbers={replayRounds}
-              selectedRound={replaySelectedRound}
-              resolution={replayResolution}
-              isFullReplay={false}
-              loading={replayLoading}
-              onSelectRound={(n) => void selectReplayRound(n)}
-              onClose={closeReplay}
-            />
-          )}
-        </div>
-
-        <div className="min-h-0 lg:col-span-3 lg:overflow-y-auto">
-          <TacticalSidebar
-            mapSnapshot={mapSnapshot}
+        ) : (
+          <MatchActionDock
             matchState={matchState}
             coreState={coreState}
-            draftOrders={draftOrders}
             buildSelection={buildSelection}
             isHost={isHost}
-            showLastRoundOverlay={showLastRoundOverlay}
-            onReorderOrder={reorderDraftOrder}
-            onRemoveOrder={removeOrder}
             onLockOrders={lockOrders}
             onUnlockOrders={unlockOrders}
             onForceAdvance={forceAdvance}
             onSubmitBuild={submitBuildDisband}
             onVoteDraw={voteDraw}
-            onSurrender={surrender}
-            onToggleLastRoundOverlay={setShowLastRoundOverlay}
-            onOpenReplay={() => void openInMatchReplay()}
-            onReportFaction={handleReportFaction}
           />
-        </div>
+        )}
       </div>
 
+      {/* Right Collapsible Tactical Drawer */}
+      <TacticalSidebar
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        mapSnapshot={mapSnapshot}
+        matchState={matchState}
+        draftOrders={draftOrders}
+        showLastRoundOverlay={showLastRoundOverlay}
+        onReorderOrder={reorderDraftOrder}
+        onRemoveOrder={removeOrder}
+        onSurrender={surrender}
+        onToggleLastRoundOverlay={setShowLastRoundOverlay}
+        onReportFaction={handleReportFaction}
+      />
+
       {/* Diplomacy Chat overlays */}
-      <PublicChatOverlay matchState={matchState} onReportMessage={handleReportMessage} />
+      <PublicChatOverlay
+        matchState={matchState}
+        onReportMessage={handleReportMessage}
+        suppressGlobalEnter={selectedUnitCanCommand || anyModalOpen}
+      />
       <ChatHeadsDock matchState={matchState} onReportMessage={handleReportMessage} />
       <SpectatorChatOverlay matchState={matchState} onReportMessage={handleReportMessage} />
+
+      <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <ReportModal
         matchId={matchState.matchId}

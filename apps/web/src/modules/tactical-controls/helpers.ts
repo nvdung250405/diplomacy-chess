@@ -94,6 +94,46 @@ export function formatCountdown(
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+/**
+ * Returns remaining seconds before phase deadline, or null if unlimited/invalid.
+ */
+export function getRemainingSeconds(
+  phaseEndsAtIso: string | null,
+  clockOffsetMs: number,
+  localNowMs: number,
+): number | null {
+  if (!phaseEndsAtIso) return null;
+  const endMs = Date.parse(phaseEndsAtIso);
+  if (!Number.isFinite(endMs)) return null;
+  return Math.max(0, Math.ceil((endMs - (localNowMs + clockOffsetMs)) / 1000));
+}
+
+/**
+ * Selects the next friendly unit when pressing Tab / Shift+Tab.
+ * Prioritizes units that do not have a draft order yet, then wraps through all units.
+ */
+export function pickNextUnitByTab(
+  myUnitProvinceIds: readonly string[],
+  orderedProvinceIds: ReadonlySet<string>,
+  currentProvinceId: string | null,
+  direction: 1 | -1 = 1,
+): string | null {
+  if (myUnitProvinceIds.length === 0) return null;
+  const unordered = myUnitProvinceIds.filter((id) => !orderedProvinceIds.has(id));
+  const ordered = myUnitProvinceIds.filter((id) => orderedProvinceIds.has(id));
+  const pool = [...unordered, ...ordered];
+  if (pool.length === 0) return null;
+  if (currentProvinceId === null) {
+    return direction === 1 ? (pool[0] ?? null) : (pool[pool.length - 1] ?? null);
+  }
+  const idx = pool.indexOf(currentProvinceId);
+  if (idx === -1) {
+    return direction === 1 ? (pool[0] ?? null) : (pool[pool.length - 1] ?? null);
+  }
+  const nextIdx = (idx + direction + pool.length) % pool.length;
+  return pool[nextIdx] ?? null;
+}
+
 export interface RelicOptionAvailability {
   readonly relic: RelicType;
   readonly ownedCount: number;

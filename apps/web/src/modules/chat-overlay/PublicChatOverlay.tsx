@@ -2,7 +2,7 @@ import { WARLORD_MAP, type PlayerScopedMatchState, type WarlordId } from "@diplo
 import { useEffect, useRef, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { draftKeyForTarget, useChatStore } from "./chat-store.js";
-import { clampOverlayPosition } from "./helpers.js";
+import { TFT_CHAT_MIN_Y, clampOverlayPosition } from "./helpers.js";
 
 export interface ReportMessageInfo {
   readonly messageId: string;
@@ -15,12 +15,17 @@ export interface ReportMessageInfo {
 export interface PublicChatOverlayProps {
   readonly matchState: PlayerScopedMatchState;
   readonly onReportMessage?: (info: ReportMessageInfo) => void;
+  readonly suppressGlobalEnter?: boolean;
 }
 
 const BOX_WIDTH = 300;
 const BOX_HEIGHT = 250;
 
-export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOverlayProps) {
+export function PublicChatOverlay({
+  matchState,
+  onReportMessage,
+  suppressGlobalEnter = false,
+}: PublicChatOverlayProps) {
   const {
     publicChannel,
     tftPosition,
@@ -98,11 +103,11 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
           target.tagName === "SELECT" ||
           target.isContentEditable);
 
-      if (ev.key === "Enter" && !isEditable) {
+      if (ev.key === "Enter" && !isEditable && !suppressGlobalEnter && !ev.defaultPrevented) {
         ev.preventDefault();
         setPublicExpanded(true);
         window.setTimeout(() => inputRef.current?.focus(), 0);
-      } else if (ev.key === "Escape" && publicExpanded) {
+      } else if (ev.key === "Escape" && publicExpanded && !ev.defaultPrevented) {
         ev.preventDefault();
         inputRef.current?.blur();
         setPublicExpanded(false);
@@ -111,7 +116,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canAccessPublic, publicExpanded, setPublicExpanded]);
+  }, [canAccessPublic, publicExpanded, suppressGlobalEnter, setPublicExpanded]);
 
   if (!canAccessPublic || !publicChannel) return null;
 
@@ -138,6 +143,8 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
       window.innerHeight,
       BOX_WIDTH,
       publicExpanded ? BOX_HEIGHT : 44,
+      8,
+      TFT_CHAT_MIN_Y,
     );
     setTftPosition(clamped);
   };

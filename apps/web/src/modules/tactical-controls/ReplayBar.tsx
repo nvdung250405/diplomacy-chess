@@ -8,6 +8,7 @@ export interface ReplayBarProps {
   readonly resolution: RoundResolution | null;
   readonly isFullReplay: boolean;
   readonly loading?: boolean;
+  readonly inline?: boolean;
   readonly onSelectRound: (roundNumber: number) => void;
   readonly onClose: () => void;
 }
@@ -18,6 +19,7 @@ export function ReplayBar({
   resolution,
   isFullReplay,
   loading = false,
+  inline = false,
   onSelectRound,
   onClose,
 }: ReplayBarProps) {
@@ -36,7 +38,13 @@ export function ReplayBar({
     : [];
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 w-[min(92%,640px)] -translate-x-1/2 rounded-2xl border border-amber-500/60 bg-slate-950/92 px-4 py-2.5 text-xs shadow-2xl backdrop-blur-md">
+    <div
+      className={`pointer-events-auto rounded-2xl border border-amber-500/60 bg-slate-950/92 px-4 py-2 text-xs shadow-2xl backdrop-blur-md ${
+        inline
+          ? "w-[min(92vw,640px)]"
+          : "absolute bottom-3 left-1/2 z-20 w-[min(92%,640px)] -translate-x-1/2"
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 uppercase">

@@ -1,0 +1,191 @@
+import {
+  getValidSpawnProvinces,
+  type CoreGameState,
+  type PlayerScopedMatchState,
+} from "@diplomacy-chess/game-core";
+import { useEffect, useRef, useState } from "react";
+import { getRelicLabel } from "./helpers.js";
+
+export interface MatchActionDockProps {
+  readonly matchState: PlayerScopedMatchState;
+  readonly coreState: CoreGameState;
+  readonly buildSelection: readonly string[];
+  readonly isHost: boolean;
+  readonly onLockOrders: () => void;
+  readonly onUnlockOrders: () => void;
+  readonly onForceAdvance: () => void;
+  readonly onSubmitBuild: () => void;
+  readonly onVoteDraw: (accept: boolean) => void;
+}
+
+export function MatchActionDock({
+  matchState,
+  coreState,
+  buildSelection,
+  isHost,
+  onLockOrders,
+  onUnlockOrders,
+  onForceAdvance,
+  onSubmitBuild,
+  onVoteDraw,
+}: MatchActionDockProps) {
+  const [pendingLockAction, setPendingLockAction] = useState<"lock" | "unlock" | null>(null);
+  const lockTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPendingLockAction(null);
+    if (lockTimeoutRef.current !== null) {
+      window.clearTimeout(lockTimeoutRef.current);
+      lockTimeoutRef.current = null;
+    }
+  }, [matchState.myOrdersLocked, matchState.currentRound]);
+
+  useEffect(() => {
+    return () => {
+      if (lockTimeoutRef.current !== null) {
+        window.clearTimeout(lockTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerLockAction = (action: "lock" | "unlock"): void => {
+    if (pendingLockAction !== null) return;
+    setPendingLockAction(action);
+    if (lockTimeoutRef.current !== null) {
+      window.clearTimeout(lockTimeoutRef.current);
+    }
+    lockTimeoutRef.current = window.setTimeout(() => {
+      setPendingLockAction(null);
+      lockTimeoutRef.current = null;
+    }, 2500);
+    if (action === "lock") {
+      onLockOrders();
+    } else {
+      onUnlockOrders();
+    }
+  };
+
+  const isPlayer = matchState.viewerRole === "PLAYER" && matchState.myWarlordId !== null;
+  if (!isPlayer || matchState.matchStatus !== "ACTIVE") return null;
+
+  const isPhase1 = matchState.currentPhase === "PHASE_1_ACTION";
+  const isPhase2 = matchState.currentPhase === "PHASE_2_BUILD_DISBAND";
+
+  if (isPhase1) {
+    return (
+      <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-amber-700/50 bg-slate-950/88 px-3 py-2 text-xs shadow-2xl backdrop-blur-md">
+        {matchState.myOrdersLocked ? (
+          <button
+            type="button"
+            disabled={pendingLockAction !== null}
+            onClick={() => triggerLockAction("unlock")}
+            className="rounded-xl border border-amber-500/60 bg-slate-800 px-4 py-1.5 font-semibold text-amber-200 hover:bg-slate-700 disabled:opacity-60"
+          >
+            {pendingLockAction === "unlock" ? "Đang mở khóa..." : "Mở khóa lệnh"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={pendingLockAction !== null}
+            onClick={() => triggerLockAction("lock")}
+            className="rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+          >
+            {pendingLockAction === "lock"
+              ? "Đang khóa lệnh..."
+              : `Khóa lệnh vòng ${matchState.currentRound}`}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onVoteDraw(matchState.drawVoteStatus.myVote !== true)}
+          className={`rounded-xl border px-3 py-1.5 font-medium transition ${
+            matchState.drawVoteStatus.myVote === true
+              ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+              : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+          }`}
+          title="Đề xuất hoặc rút phiếu Hòa"
+        >
+          Hòa ({matchState.drawVoteStatus.yesVotes}/{matchState.drawVoteStatus.requiredVotes})
+        </button>
+
+        {isHost && matchState.config.phase1Duration === "UNLIMITED" && (
+          <button
+            type="button"
+            onClick={onForceAdvance}
+            className="rounded-xl border border-sky-500/50 bg-sky-950/50 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-900/60"
+          >
+            Ép qua vòng
+          </button>
+        )}
+
+        <div className="h-5 w-px bg-slate-700/80" />
+
+        <div
+          className="flex items-center gap-1.5 text-[11px] text-amber-200"
+          title="Túi Bảo vật của bạn"
+        >
+          <span className="font-mono text-slate-400">
+            Túi {matchState.myRelicBag.length}/{matchState.config.relicBagCapacity}
+          </span>
+          {matchState.myRelicBag.map((relic, idx) => (
+            <span
+              key={`${relic}-${idx}`}
+              className="rounded-md border border-amber-600/50 bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+            >
+              {getRelicLabel(relic)}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (isPhase2) {
+    const delta = matchState.myPendingBuildDelta;
+    if (delta === 0) {
+      return (
+        <div className="pointer-events-auto rounded-2xl border border-emerald-700/50 bg-slate-950/88 px-4 py-2 text-xs text-emerald-200 shadow-2xl backdrop-blur-md">
+          Quân số đã cân bằng • Đang chờ các sứ quân khác...
+        </div>
+      );
+    }
+
+    const validSpawns =
+      matchState.myWarlordId && delta > 0
+        ? getValidSpawnProvinces(coreState, matchState.myWarlordId)
+        : [];
+    const requiredBuildCount =
+      delta > 0 ? Math.min(delta, validSpawns.length) : Math.abs(delta);
+    const stuckCity = delta > 0 && validSpawns.length === 0;
+
+    if (stuckCity) {
+      return (
+        <div className="pointer-events-auto rounded-2xl border border-amber-600/50 bg-slate-950/88 px-4 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
+          Kẹt thành: không còn Thành thị hợp lệ trống để sinh +{delta} quân.
+        </div>
+      );
+    }
+
+    return (
+      <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-600/60 bg-slate-950/90 px-4 py-2 text-xs shadow-2xl backdrop-blur-md">
+        <span className="text-slate-200">
+          {delta > 0 ? "Chọn Thành thị trống" : "Chọn quân giải tán"}:{" "}
+          <strong className="font-mono text-emerald-300">
+            {buildSelection.length}/{requiredBuildCount}
+          </strong>
+        </span>
+        <button
+          type="button"
+          disabled={buildSelection.length !== requiredBuildCount}
+          onClick={onSubmitBuild}
+          className="rounded-xl bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+        >
+          Xác nhận {delta > 0 ? "sinh quân" : "giải tán"}
+        </button>
+      </div>
+    );
+  }
+
+  return null;
+}

@@ -1,4 +1,5 @@
 import {
+  WARLORDS,
   WARLORD_MAP,
   createRelicPlugin,
   getPendingBuildDelta,
@@ -17,8 +18,27 @@ import {
   type UnitState,
   type WarlordId,
 } from "@diplomacy-chess/game-core";
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { ARROW_COLORS, classifyArrowVisual } from "./arrows.js";
 import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
+
+export interface MapBoardSvgHandle {
+  panBy: (dx: number, dy: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+  toggleLegend: () => void;
+}
 
 export interface MapBoardSvgProps {
   readonly mapSnapshot: MapSnapshotV25;
@@ -36,8 +56,11 @@ export interface MapBoardSvgProps {
   readonly selectedAction?: ActionType;
   readonly selectedRelic?: RelicType | null;
   readonly buildSelection?: readonly string[];
+  readonly keyboardTargetProvinceId?: string | null;
   readonly onProvinceClick?: (provinceId: string) => void;
   readonly onProvinceShiftClick?: (provinceId: string, provinceName: string) => void;
+  readonly onProvinceRightClick?: (provinceId: string) => void;
+  readonly onProvinceDoubleClick?: (provinceId: string) => void;
   readonly className?: string;
 }
 
@@ -45,6 +68,12 @@ const RELIC_BADGE_SYMBOL: Readonly<Record<RelicType, string>> = {
   IRON_HORSE: "M",
   MAGIC_CROSSBOW: "N",
   CO_LOA_SEAL: "A",
+};
+
+const RELIC_NAME_VI: Readonly<Record<RelicType, string>> = {
+  IRON_HORSE: "Ngựa Sắt",
+  MAGIC_CROSSBOW: "Nỏ Thần",
+  CO_LOA_SEAL: "Ấn Cổ Loa",
 };
 
 function getWarlordInitials(warlordId: WarlordId): string {
@@ -161,29 +190,45 @@ const TerrainLayer = memo(function TerrainLayer({ geometry }: { readonly geometr
   );
 });
 
-export function MapBoardSvg({
-  mapSnapshot,
-  mode = "match",
-  coreState = null,
-  currentPhase = "PHASE_1_ACTION",
-  myWarlordId = null,
-  units = [],
-  cities = [],
-  dynamicRelicDrops = [],
-  draftOrders = [],
-  lastRoundResolution = null,
-  showLastRoundOverlay = false,
-  selectedUnitProvinceId = null,
-  selectedAction = "ATTACK",
-  selectedRelic = null,
-  buildSelection = [],
-  onProvinceClick,
-  onProvinceShiftClick,
-  className = "",
-}: MapBoardSvgProps) {
+const LEGEND_ITEMS: readonly { readonly color: string; readonly dashed?: boolean; readonly label: string }[] = [
+  { color: ARROW_COLORS.PRIMARY_ATTACK, label: "Tấn công chính (nét liền)" },
+  { color: ARROW_COLORS.SUPPORT_ATTACK, dashed: true, label: "Hỗ trợ / bồi lực (nét đứt)" },
+  { color: ARROW_COLORS.TRAIN_OWN, label: "Hành quân nối tàu (vào quân mình)" },
+  { color: ARROW_COLORS.DEFEND, label: "Phòng thủ / Hỗ trợ thủ" },
+  { color: ARROW_COLORS.RELIC_GOLD, label: "Ngựa Sắt / Ấn Cổ Loa" },
+  { color: ARROW_COLORS.CROSSBOW_PURPLE, label: "Nỏ Thần (tầm xa)" },
+];
+
+export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(function MapBoardSvg(
+  {
+    mapSnapshot,
+    mode = "match",
+    coreState = null,
+    currentPhase = "PHASE_1_ACTION",
+    myWarlordId = null,
+    units = [],
+    cities = [],
+    dynamicRelicDrops = [],
+    draftOrders = [],
+    lastRoundResolution = null,
+    showLastRoundOverlay = false,
+    selectedUnitProvinceId = null,
+    selectedAction = "ATTACK",
+    selectedRelic = null,
+    buildSelection = [],
+    keyboardTargetProvinceId = null,
+    onProvinceClick,
+    onProvinceShiftClick,
+    onProvinceRightClick,
+    onProvinceDoubleClick,
+    className = "",
+  },
+  ref,
+) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredProvId, setHoveredProvId] = useState<string | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
@@ -203,6 +248,39 @@ export function MapBoardSvg({
     originY: 0,
   });
 
+  const resetView = useCallback((): void => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const zoomIn = useCallback((): void => {
+    setZoom((z) => Math.min(3.0, Number((z * 1.18).toFixed(2))));
+  }, []);
+
+  const zoomOut = useCallback((): void => {
+    setZoom((z) => Math.max(0.6, Number((z * 0.85).toFixed(2))));
+  }, []);
+
+  const panBy = useCallback((dx: number, dy: number): void => {
+    setPan((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+  }, []);
+
+  const toggleLegend = useCallback((): void => {
+    setLegendOpen((prev) => !prev);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      panBy,
+      zoomIn,
+      zoomOut,
+      resetView,
+      toggleLegend,
+    }),
+    [panBy, zoomIn, zoomOut, resetView, toggleLegend],
+  );
+
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
@@ -218,10 +296,7 @@ export function MapBoardSvg({
   }, []);
 
   // Memoize static SVG contour geometry keyed by (preset, seed)
-  const geometry = useMemo(
-    () => buildBoardGeometry(mapSnapshot, 0.3),
-    [mapSnapshot],
-  );
+  const geometry = useMemo(() => buildBoardGeometry(mapSnapshot, 0.3), [mapSnapshot]);
 
   const cityByProvince = useMemo(() => {
     const map = new Map<string, CityOwnershipState>();
@@ -239,6 +314,14 @@ export function MapBoardSvg({
     () => new Set(dynamicRelicDrops.map((d) => d.provinceId)),
     [dynamicRelicDrops],
   );
+
+  const orderedMineSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const order of draftOrders) {
+      set.add(order.unitProvinceId);
+    }
+    return set;
+  }, [draftOrders]);
 
   // Move dots calculated directly via @diplomacy-chess/game-core
   const validTargets = useMemo(() => {
@@ -301,27 +384,32 @@ export function MapBoardSvg({
         const order: Order = outcome.order;
         if (order.unitProvinceId === order.targetProvinceId) continue;
         const wlColor = WARLORD_MAP[order.warlordId].color;
-        const isDef = order.actionType === "DEFEND";
+        const failed =
+          outcome.status === "BOUNCED_EDGE" ||
+          outcome.status === "BOUNCED_TILE" ||
+          outcome.status === "CUT" ||
+          outcome.status === "BLOCKED_DOMINO";
+        const visual = classifyArrowVisual({
+          actionType: order.actionType,
+          relic: order.relic,
+          warlordId: order.warlordId,
+          warlordColor: wlColor,
+          isPrimary: true,
+          isTrainToOwnUnit: false,
+          isResolution: true,
+          resolutionFailed: failed,
+        });
         result.push({
           key: `res-${order.warlordId}-${order.unitProvinceId}`,
           originId: order.unitProvinceId,
           targetId: order.targetProvinceId,
           actionType: order.actionType,
           relic: order.relic,
-          stroke: order.relic === "MAGIC_CROSSBOW" ? "#f59e0b" : isDef ? "#38bdf8" : wlColor,
-          isDashed:
-            outcome.status === "BOUNCED_EDGE" ||
-            outcome.status === "BOUNCED_TILE" ||
-            outcome.status === "CUT" ||
-            outcome.status === "BLOCKED_DOMINO",
-          strokeWidth: outcome.status === "SUCCEEDED" ? 3.2 : 2.1,
+          stroke: visual.stroke,
+          isDashed: visual.isDashed,
+          strokeWidth: visual.strokeWidth,
           badgeText: outcome.status === "DESTROYED" ? "×" : null,
-          markerId:
-            order.relic === "MAGIC_CROSSBOW"
-              ? "arrowGold"
-              : isDef
-                ? "arrowBlue"
-                : "arrowRed",
+          markerId: visual.markerId,
           isResolution: true,
           status: outcome.status,
         });
@@ -345,40 +433,35 @@ export function MapBoardSvg({
       for (let i = 0; i < sorted.length; i += 1) {
         const order = sorted[i]!;
         const isFirst = i === 0;
-        const isDef = order.actionType === "DEFEND";
-        const stroke =
-          order.relic === "MAGIC_CROSSBOW"
-            ? "#f59e0b"
-            : order.relic === "CO_LOA_SEAL"
-              ? "#fbbf24"
-              : isDef
-                ? "#38bdf8"
-                : order.relic === "IRON_HORSE"
-                  ? "#fb923c"
-                  : "#ef4444";
-        const markerId =
-          order.relic === "MAGIC_CROSSBOW" || order.relic === "CO_LOA_SEAL"
-            ? "arrowGold"
-            : isDef
-              ? "arrowBlue"
-              : "arrowRed";
+        const targetUnit = unitByProvince.get(order.targetProvinceId);
+        const isTrainToOwnUnit =
+          order.actionType === "ATTACK" &&
+          targetUnit !== undefined &&
+          targetUnit.warlordId === myWarlordId;
+        const visual = classifyArrowVisual({
+          actionType: order.actionType,
+          relic: order.relic,
+          isPrimary: isFirst,
+          isTrainToOwnUnit,
+          isResolution: false,
+        });
         result.push({
           key: `draft-${order.unitProvinceId}-${order.targetProvinceId}`,
           originId: order.unitProvinceId,
           targetId: order.targetProvinceId,
           actionType: order.actionType,
           relic: order.relic,
-          stroke,
-          isDashed: !isFirst,
-          strokeWidth: isFirst ? 3.2 : 2.1,
+          stroke: visual.stroke,
+          isDashed: visual.isDashed,
+          strokeWidth: visual.strokeWidth,
           badgeText: showRankBadge ? String(i + 1) : null,
-          markerId,
+          markerId: visual.markerId,
           isResolution: false,
         });
       }
     }
     return result;
-  }, [mode, showLastRoundOverlay, lastRoundResolution, draftOrders]);
+  }, [mode, showLastRoundOverlay, lastRoundResolution, draftOrders, unitByProvince, myWarlordId]);
 
   const selfDefendOrders = useMemo(() => {
     if (mode !== "match") return new Map<string, RelicType | null>();
@@ -433,11 +516,6 @@ export function MapBoardSvg({
     }
   };
 
-  const resetView = (): void => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  };
-
   const selectedProvGeom = selectedUnitProvinceId
     ? geometry.provinceById[selectedUnitProvinceId]
     : undefined;
@@ -445,6 +523,7 @@ export function MapBoardSvg({
     hoveredProvId && hoveredProvId !== selectedUnitProvinceId
       ? geometry.provinceById[hoveredProvId]
       : undefined;
+  const inspectedProv = hoveredProvId ? geometry.provinceById[hoveredProvId] : undefined;
 
   const opposingSet = useMemo(() => {
     const pairs = new Set<string>();
@@ -455,9 +534,14 @@ export function MapBoardSvg({
   }, [arrows]);
 
   const isPreview = mode === "preview";
+  const unitRadius = Math.max(7.5, geometry.cellSize * 0.34);
 
   return (
-    <div className={`relative h-full w-full overflow-hidden rounded-xl border border-amber-900/50 bg-[#2d515d] select-none ${className}`}>
+    <div
+      className={`relative h-full w-full overflow-hidden bg-[#2d515d] select-none ${
+        isPreview ? "rounded-xl border border-amber-900/50" : ""
+      } ${className}`}
+    >
       <svg
         ref={svgRef}
         viewBox={`0 0 ${geometry.viewW} ${geometry.viewH}`}
@@ -466,6 +550,12 @@ export function MapBoardSvg({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          if (!isPreview && onProvinceRightClick) {
+            onProvinceRightClick("");
+          }
+        }}
         onClick={() => {
           if (dragRef.current.moved) return;
           if (!isPreview && onProvinceClick) {
@@ -475,14 +565,37 @@ export function MapBoardSvg({
       >
         <defs>
           <marker id="arrowRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.PRIMARY_ATTACK} />
+          </marker>
+          <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.SUPPORT_ATTACK} />
+          </marker>
+          <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.TRAIN_OWN} />
           </marker>
           <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.DEFEND} />
           </marker>
           <marker id="arrowGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.RELIC_GOLD} />
           </marker>
+          <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.CROSSBOW_PURPLE} />
+          </marker>
+          {WARLORDS.map((wl) => (
+            <marker
+              key={wl.id}
+              id={`arrow-wl-${wl.id}`}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={wl.color} />
+            </marker>
+          ))}
         </defs>
 
         <g transform={`translate(${pan.x.toFixed(1)}, ${pan.y.toFixed(1)}) scale(${zoom.toFixed(3)})`}>
@@ -502,6 +615,7 @@ export function MapBoardSvg({
               const isCity = prov.sc !== "none";
               const isCapital = prov.sc === "capital";
               const hasDrop = dropSet.has(prov.id);
+              const hasUnit = !isPreview && unitByProvince.has(prov.id);
               const revealedRelic = cityState?.revealedRelic ?? null;
 
               return (
@@ -510,6 +624,19 @@ export function MapBoardSvg({
                   style={{ cursor: isPreview ? "default" : "pointer" }}
                   onMouseEnter={() => setHoveredProvId(prov.id)}
                   onMouseLeave={() => setHoveredProvId((prev) => (prev === prov.id ? null : prev))}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (!isPreview && onProvinceRightClick) {
+                      onProvinceRightClick(prov.id);
+                    }
+                  }}
+                  onDoubleClick={(ev) => {
+                    ev.stopPropagation();
+                    if (!isPreview && onProvinceDoubleClick) {
+                      onProvinceDoubleClick(prov.id);
+                    }
+                  }}
                   onClick={(ev) => {
                     if (dragRef.current.moved) return;
                     ev.stopPropagation();
@@ -619,7 +746,10 @@ export function MapBoardSvg({
                   )}
                   <text
                     x={prov.cx}
-                    y={prov.cy + (isCity ? Math.max(13, geometry.cellSize * 0.62) : 3)}
+                    y={
+                      prov.cy +
+                      (isCity || hasUnit || hasDrop ? Math.max(13, geometry.cellSize * 0.62) : 3)
+                    }
                     textAnchor="middle"
                     fontSize={geometry.cellSize < 22 ? 6.5 : 8}
                     fontWeight={isCapital ? 800 : isCity ? 700 : 600}
@@ -636,7 +766,7 @@ export function MapBoardSvg({
             })}
           </g>
 
-          {/* LAYER 3: #layer-selection (always ABOVE provinces, below dots/arrows/units) */}
+          {/* LAYER 3: #layer-selection (always ABOVE provinces, below target fills/arrows/units) */}
           <g id="layer-selection" pointerEvents="none">
             {hoveredProvGeom && (
               <path
@@ -668,85 +798,50 @@ export function MapBoardSvg({
             )}
           </g>
 
-          {/* LAYER 4: Valid target move dots & Phase 2 build/disband rings */}
-          <g id="layer-targets" pointerEvents="none">
-            {validTargets.map((targetId) => {
-              const targetGeom = geometry.provinceById[targetId];
-              if (!targetGeom) return null;
-              const targetUnit = unitByProvince.get(targetId);
-              const isEnemy = targetUnit !== undefined && targetUnit.warlordId !== myWarlordId;
+          {/* LAYER 3.5: #layer-target-fills (above provinces, below units & arrows) */}
+          {validTargets.length > 0 && (
+            <g id="layer-target-fills" pointerEvents="none">
+              {validTargets.map((targetId) => {
+                const targetGeom = geometry.provinceById[targetId];
+                if (!targetGeom) return null;
+                const targetUnit = unitByProvince.get(targetId);
+                const isEnemy = targetUnit !== undefined && targetUnit.warlordId !== myWarlordId;
 
-              if (selectedAction === "DEFEND") {
-                const isSeal = selectedRelic === "CO_LOA_SEAL";
+                let fill = "#22c55e";
+                let fillOpacity = 0.2;
+                let stroke = "#86efac";
+
+                if (selectedAction === "DEFEND") {
+                  if (selectedRelic === "CO_LOA_SEAL") {
+                    fill = "#fbbf24";
+                    stroke = "#fde68a";
+                  } else {
+                    fill = "#38bdf8";
+                    stroke = "#7dd3fc";
+                  }
+                  fillOpacity = 0.22;
+                } else if (isEnemy) {
+                  fill = "#ef4444";
+                  fillOpacity = 0.22;
+                  stroke = "#fca5a5";
+                }
+
                 return (
-                  <g key={`tgt-${targetId}`}>
-                    <circle
-                      cx={targetGeom.cx}
-                      cy={targetGeom.cy}
-                      r={10.5}
-                      fill={isSeal ? "#f59e0b" : "#0ea5e9"}
-                      fillOpacity={0.32}
-                      stroke={isSeal ? "#fbbf24" : "#38bdf8"}
-                      strokeWidth={2.2}
-                    />
-                  </g>
+                  <path
+                    key={`tfill-${targetId}`}
+                    d={targetGeom.pathD}
+                    fill={fill}
+                    fillOpacity={fillOpacity}
+                    stroke={stroke}
+                    strokeWidth={1.6}
+                    strokeLinejoin="round"
+                  />
                 );
-              }
+              })}
+            </g>
+          )}
 
-              return (
-                <circle
-                  key={`tgt-${targetId}`}
-                  cx={targetGeom.cx}
-                  cy={targetGeom.cy}
-                  r={isEnemy ? 9 : 6.5}
-                  fill={isEnemy ? "#ef4444" : "#22c55e"}
-                  fillOpacity={isEnemy ? 0.45 : 0.85}
-                  stroke={isEnemy ? "#fecaca" : "#dcfce7"}
-                  strokeWidth={isEnemy ? 2.2 : 1.5}
-                />
-              );
-            })}
-
-            {[...phase2Highlights.spawnSet].map((pid) => {
-              const pg = geometry.provinceById[pid];
-              if (!pg) return null;
-              const picked = buildSelection.includes(pid);
-              return (
-                <circle
-                  key={`spawn-${pid}`}
-                  cx={pg.cx}
-                  cy={pg.cy}
-                  r={12}
-                  fill={picked ? "#22c55e" : "#22c55e"}
-                  fillOpacity={picked ? 0.55 : 0.22}
-                  stroke={picked ? "#ffffff" : "#4ade80"}
-                  strokeWidth={picked ? 3 : 2}
-                  strokeDasharray={picked ? "none" : "4 2"}
-                />
-              );
-            })}
-
-            {[...phase2Highlights.disbandSet].map((pid) => {
-              const pg = geometry.provinceById[pid];
-              if (!pg) return null;
-              const picked = buildSelection.includes(pid);
-              return (
-                <circle
-                  key={`disband-${pid}`}
-                  cx={pg.cx}
-                  cy={pg.cy}
-                  r={12.5}
-                  fill={picked ? "#ef4444" : "none"}
-                  fillOpacity={picked ? 0.5 : 0}
-                  stroke="#ef4444"
-                  strokeWidth={picked ? 3 : 2}
-                  strokeDasharray={picked ? "none" : "4 2"}
-                />
-              );
-            })}
-          </g>
-
-          {/* LAYER 5: Order arrows & orderIndex rank badges */}
+          {/* LAYER 4: Order arrows & orderIndex rank badges */}
           <g id="layer-orders" pointerEvents="none">
             {arrows.map((arrow) => {
               const from = geometry.provinceById[arrow.originId];
@@ -802,7 +897,7 @@ export function MapBoardSvg({
             })}
           </g>
 
-          {/* LAYER 6: Units */}
+          {/* LAYER 5: Units */}
           {!isPreview && (
             <g id="layer-units" pointerEvents="none">
               {units.map((unit) => {
@@ -811,8 +906,9 @@ export function MapBoardSvg({
                 const wl = WARLORD_MAP[unit.warlordId];
                 const isMine = unit.warlordId === myWarlordId;
                 const isSelected = unit.provinceId === selectedUnitProvinceId;
+                const hasDraftOrder = isMine && orderedMineSet.has(unit.provinceId);
                 const selfDefRelic = selfDefendOrders.get(unit.provinceId);
-                const r = Math.max(7.5, geometry.cellSize * 0.34);
+                const r = unitRadius;
 
                 return (
                   <g key={`unit-${unit.provinceId}`}>
@@ -820,7 +916,7 @@ export function MapBoardSvg({
                       <circle
                         cx={pg.cx}
                         cy={pg.cy}
-                        r={r + 4}
+                        r={r + 4.5}
                         fill="none"
                         stroke={selfDefRelic === "CO_LOA_SEAL" ? "#fbbf24" : "#38bdf8"}
                         strokeWidth={2.4}
@@ -830,10 +926,15 @@ export function MapBoardSvg({
                       <circle
                         cx={pg.cx}
                         cy={pg.cy}
-                        r={r + 2}
+                        r={r + 2.2}
                         fill="none"
-                        stroke={isSelected ? "#ffffff" : "#fef08a"}
-                        strokeWidth={isSelected ? 2.2 : 1.3}
+                        stroke={isSelected ? "#ffffff" : hasDraftOrder ? "#a7f3d0" : "#fef08a"}
+                        strokeWidth={isSelected ? 2.4 : hasDraftOrder ? 1.8 : 1.5}
+                        strokeDasharray={
+                          !isSelected && !hasDraftOrder && currentPhase === "PHASE_1_ACTION"
+                            ? "3 2"
+                            : undefined
+                        }
                       />
                     )}
                     <circle
@@ -854,47 +955,301 @@ export function MapBoardSvg({
                     >
                       {getWarlordInitials(unit.warlordId)}
                     </text>
+                    {hasDraftOrder && currentPhase === "PHASE_1_ACTION" && (
+                      <circle
+                        cx={pg.cx + r * 0.72}
+                        cy={pg.cy - r * 0.72}
+                        r={3.2}
+                        fill="#10b981"
+                        stroke="#0f172a"
+                        strokeWidth={1.1}
+                      />
+                    )}
                   </g>
                 );
               })}
             </g>
           )}
+
+          {/* LAYER 6: Valid target move dots/rings & Phase 2 build/disband rings (ABOVE units!) */}
+          <g id="layer-targets" pointerEvents="none">
+            {validTargets.map((targetId) => {
+              const targetGeom = geometry.provinceById[targetId];
+              if (!targetGeom) return null;
+              const targetUnit = unitByProvince.get(targetId);
+              const isEnemy = targetUnit !== undefined && targetUnit.warlordId !== myWarlordId;
+              const isCity = targetGeom.sc !== "none";
+              const isOccupiedOrCity = targetUnit !== undefined || isCity;
+              const isKeyboardTarget = keyboardTargetProvinceId === targetId;
+              const ringR = Math.max(12.5, unitRadius + 4.5);
+
+              let ringColor = "#22c55e";
+              let dotFill = "#22c55e";
+              let dotStroke = "#dcfce7";
+
+              if (selectedAction === "DEFEND") {
+                const isSeal = selectedRelic === "CO_LOA_SEAL";
+                ringColor = isSeal ? "#fbbf24" : "#38bdf8";
+                dotFill = isSeal ? "#f59e0b" : "#0ea5e9";
+                dotStroke = isSeal ? "#fef3c7" : "#bae6fd";
+              } else if (isEnemy) {
+                ringColor = "#ef4444";
+                dotFill = "#ef4444";
+                dotStroke = "#fecaca";
+              }
+
+              return (
+                <g key={`tgt-${targetId}`}>
+                  {isOccupiedOrCity ? (
+                    <>
+                      <circle
+                        cx={targetGeom.cx}
+                        cy={targetGeom.cy}
+                        r={ringR}
+                        fill="none"
+                        stroke="#0f172a"
+                        strokeWidth={4.4}
+                        opacity={0.75}
+                      />
+                      <circle
+                        cx={targetGeom.cx}
+                        cy={targetGeom.cy}
+                        r={ringR}
+                        fill="none"
+                        stroke={ringColor}
+                        strokeWidth={2.6}
+                      />
+                    </>
+                  ) : (
+                    <circle
+                      cx={targetGeom.cx}
+                      cy={targetGeom.cy}
+                      r={6.5}
+                      fill={dotFill}
+                      fillOpacity={0.9}
+                      stroke={dotStroke}
+                      strokeWidth={1.8}
+                    />
+                  )}
+                  {isKeyboardTarget && (
+                    <circle
+                      cx={targetGeom.cx}
+                      cy={targetGeom.cy}
+                      r={isOccupiedOrCity ? ringR + 3.8 : 11}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth={3}
+                      strokeDasharray="4 2"
+                    />
+                  )}
+                </g>
+              );
+            })}
+
+            {[...phase2Highlights.spawnSet].map((pid) => {
+              const pg = geometry.provinceById[pid];
+              if (!pg) return null;
+              const picked = buildSelection.includes(pid);
+              return (
+                <circle
+                  key={`spawn-${pid}`}
+                  cx={pg.cx}
+                  cy={pg.cy}
+                  r={12}
+                  fill="#22c55e"
+                  fillOpacity={picked ? 0.55 : 0.22}
+                  stroke={picked ? "#ffffff" : "#4ade80"}
+                  strokeWidth={picked ? 3 : 2}
+                  strokeDasharray={picked ? "none" : "4 2"}
+                />
+              );
+            })}
+
+            {[...phase2Highlights.disbandSet].map((pid) => {
+              const pg = geometry.provinceById[pid];
+              if (!pg) return null;
+              const picked = buildSelection.includes(pid);
+              return (
+                <circle
+                  key={`disband-${pid}`}
+                  cx={pg.cx}
+                  cy={pg.cy}
+                  r={12.5}
+                  fill={picked ? "#ef4444" : "none"}
+                  fillOpacity={picked ? 0.5 : 0}
+                  stroke="#ef4444"
+                  strokeWidth={picked ? 3 : 2}
+                  strokeDasharray={picked ? "none" : "4 2"}
+                />
+              );
+            })}
+          </g>
         </g>
       </svg>
 
-      {/* Zoom controls */}
-      <div className="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-amber-700/40 bg-slate-900/85 p-1 text-xs text-slate-100 shadow-lg backdrop-blur">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.6, Number((z * 0.85).toFixed(2))))}
-          className="h-7 w-7 rounded hover:bg-slate-700"
-          title="Thu nhỏ bản đồ"
-          aria-label="Thu nhỏ bản đồ"
-        >
-          −
-        </button>
-        <span className="min-w-[42px] text-center font-mono text-[11px] text-amber-200">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(3.0, Number((z * 1.18).toFixed(2))))}
-          className="h-7 w-7 rounded hover:bg-slate-700"
-          title="Phóng to bản đồ"
-          aria-label="Phóng to bản đồ"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          className="rounded px-2 py-1 text-[11px] hover:bg-slate-700"
-          title="Đặt lại khung nhìn bản đồ"
-          aria-label="Đặt lại khung nhìn bản đồ"
-        >
-          Vừa khung
-        </button>
+      {/* Bottom-left HUD in match mode (Zoom + Legend + Map Inspector); bottom-right in preview */}
+      <div
+        className={`absolute z-20 flex flex-col gap-2 ${
+          isPreview ? "right-3 bottom-3 items-end" : "bottom-4 left-4 items-start"
+        }`}
+      >
+        {/* Map Inspector card when hovering a province in match mode */}
+        {!isPreview && inspectedProv && (() => {
+          const cityState = cityByProvince.get(inspectedProv.id);
+          const unit = unitByProvince.get(inspectedProv.id);
+          const ownerWl = cityState?.ownerWarlordId ? WARLORD_MAP[cityState.ownerWarlordId] : null;
+          const unitWl = unit ? WARLORD_MAP[unit.warlordId] : null;
+          const typeLabel =
+            inspectedProv.sc === "capital"
+              ? "Thủ đô (+1 thủ)"
+              : inspectedProv.sc !== "none"
+                ? "Thành thị"
+                : "Tỉnh thường";
+          const hasDrop = dropSet.has(inspectedProv.id);
+          const revealedRelic =
+            cityState && !cityState.relicClaimed ? cityState.revealedRelic : null;
+
+          return (
+            <div className="pointer-events-none w-56 rounded-xl border border-amber-700/50 bg-slate-950/90 px-3 py-2 text-[11px] text-slate-200 shadow-xl backdrop-blur-md">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-bold text-amber-200">{inspectedProv.name}</span>
+                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
+                  {typeLabel}
+                </span>
+              </div>
+              <div className="mt-1 space-y-0.5 text-[10px] text-slate-300">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-400">Chủ:</span>
+                  {ownerWl ? (
+                    <span className="flex items-center gap-1 font-medium text-slate-100">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: ownerWl.color }}
+                      />
+                      {ownerWl.name}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">Vô chủ</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-400">Quân:</span>
+                  {unitWl ? (
+                    <span className="flex items-center gap-1 font-medium text-slate-100">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: unitWl.color }}
+                      />
+                      {unitWl.name}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">Trống</span>
+                  )}
+                </div>
+                {(revealedRelic || hasDrop) && (
+                  <div className="text-amber-300">
+                    Bảo vật:{" "}
+                    <strong>
+                      {revealedRelic ? RELIC_NAME_VI[revealedRelic] : "Điểm rơi bí ẩn (?)"}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Color Legend Popover */}
+        {!isPreview && legendOpen && (
+          <div className="w-60 rounded-xl border border-amber-700/50 bg-slate-950/92 p-3 text-[11px] text-slate-200 shadow-2xl backdrop-blur-md">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-bold text-amber-200">Chú giải màu mũi tên</span>
+              <button
+                type="button"
+                onClick={() => setLegendOpen(false)}
+                aria-label="Đóng chú giải"
+                className="rounded px-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="space-y-1.5">
+              {LEGEND_ITEMS.map((item) => (
+                <li key={item.label} className="flex items-center gap-2 text-[10px]">
+                  <svg width="26" height="8" className="shrink-0">
+                    <line
+                      x1="0"
+                      y1="4"
+                      x2="24"
+                      y2="4"
+                      stroke={item.color}
+                      strokeWidth="2.6"
+                      strokeDasharray={item.dashed ? "5 3" : undefined}
+                    />
+                  </svg>
+                  <span className="text-slate-300">{item.label}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+              • Chấm đặc: ô trống hợp lệ • Vòng tròn rỗng: quân / thành thị mục tiêu • Chấm xanh trên quân: đã có lệnh.
+            </div>
+          </div>
+        )}
+
+        {/* Zoom Controls + Legend Toggle */}
+        <div className="flex items-center gap-1 rounded-lg border border-amber-700/40 bg-slate-950/85 p-1 text-xs text-slate-100 shadow-lg backdrop-blur">
+          <button
+            type="button"
+            onClick={zoomOut}
+            className="h-7 w-7 rounded hover:bg-slate-700"
+            title="Thu nhỏ bản đồ (−)"
+            aria-label="Thu nhỏ bản đồ"
+          >
+            −
+          </button>
+          <span className="min-w-[42px] text-center font-mono text-[11px] text-amber-200">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={zoomIn}
+            className="h-7 w-7 rounded hover:bg-slate-700"
+            title="Phóng to bản đồ (+)"
+            aria-label="Phóng to bản đồ"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            className="rounded px-2 py-1 text-[11px] hover:bg-slate-700"
+            title="Đặt lại khung nhìn bản đồ (0 / F)"
+            aria-label="Đặt lại khung nhìn bản đồ"
+          >
+            Vừa khung
+          </button>
+          {!isPreview && (
+            <>
+              <div className="h-4 w-px bg-slate-700" />
+              <button
+                type="button"
+                onClick={toggleLegend}
+                aria-label="Bật tắt chú giải màu bản đồ"
+                aria-pressed={legendOpen}
+                title="Chú giải màu (L)"
+                className={`rounded px-2 py-1 text-[11px] transition ${
+                  legendOpen
+                    ? "bg-amber-500/25 text-amber-200"
+                    : "text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                Chú giải <kbd className="ml-0.5 font-mono text-[9px] opacity-80">L</kbd>
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
-}
+});
