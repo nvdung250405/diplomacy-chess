@@ -1,12 +1,89 @@
 import { WARLORD_MAP, type PlayerScopedMatchState, type WarlordId } from "@diplomacy-chess/game-core";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { draftKeyForTarget, useChatStore } from "./chat-store.js";
+import type { ChatMessageView } from "../lobby-network/types.js";
 import {
   formatPrivateChannelTitle,
   getPrivateChannelAccentColor,
   getWarlordShortBadge,
 } from "./helpers.js";
 import type { ReportMessageInfo } from "./PublicChatOverlay.js";
+
+function PrivateMessagesList({
+  messages,
+  myWarlordId,
+  onReportMessage,
+}: {
+  readonly messages: readonly ChatMessageView[];
+  readonly myWarlordId: WarlordId | null;
+  readonly onReportMessage?: (info: ReportMessageInfo) => void;
+}) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [messages.length]);
+
+  return (
+    <div ref={listRef} className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
+      {messages.length === 0 ? (
+        <p className="py-4 text-center text-[10px] text-slate-500">
+          Bắt đầu mật đàm bí mật. Shift+Click tỉnh trên bản đồ để chèn địa danh.
+        </p>
+      ) : (
+        messages.map((msg) => {
+          const isMine = msg.senderWarlordId === myWarlordId;
+          const senderColor = msg.senderWarlordId
+            ? WARLORD_MAP[msg.senderWarlordId].color
+            : "#cbd5e1";
+          return (
+            <div
+              key={msg.messageId}
+              className={`group flex flex-col ${isMine ? "items-end" : "items-start"}`}
+            >
+              {!isMine && (
+                <span className="mb-0.5 text-[9px] font-semibold" style={{ color: senderColor }}>
+                  {msg.senderDisplayName}
+                </span>
+              )}
+              <div className="flex items-start gap-1">
+                <div
+                  className={`max-w-[195px] rounded-xl px-2.5 py-1 leading-snug break-words ${
+                    isMine ? "bg-amber-500/20 text-amber-100" : "bg-slate-800 text-slate-100"
+                  }`}
+                >
+                  {msg.content}
+                </div>
+                {!isMine && onReportMessage && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onReportMessage({
+                        messageId: msg.messageId,
+                        channelId: msg.channelId,
+                        targetWarlordId: msg.senderWarlordId,
+                        roundNumber: msg.round,
+                        senderDisplayName: msg.senderDisplayName,
+                      })
+                    }
+                    className="mt-1 text-[10px] text-slate-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
+                    title="Báo cáo tin nhắn"
+                    aria-label="Báo cáo tin nhắn"
+                  >
+                    ⚑
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
 
 export interface ChatHeadsDockProps {
   readonly matchState: PlayerScopedMatchState;
@@ -26,7 +103,21 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
     setDraftText,
     setFocusedTarget,
     sendMessageForTarget,
-  } = useChatStore();
+  } = useChatStore(
+    useShallow((s) => ({
+      channels: s.channels,
+      messagesByChannel: s.messagesByChannel,
+      unreadByChannel: s.unreadByChannel,
+      openPrivateChannelIds: s.openPrivateChannelIds,
+      draftsByKey: s.draftsByKey,
+      openPrivateChannel: s.openPrivateChannel,
+      closePrivateChannel: s.closePrivateChannel,
+      createPrivateChannel: s.createPrivateChannel,
+      setDraftText: s.setDraftText,
+      setFocusedTarget: s.setFocusedTarget,
+      sendMessageForTarget: s.sendMessageForTarget,
+    })),
+  );
 
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedPeers, setSelectedPeers] = useState<WarlordId[]>([]);
@@ -118,66 +209,17 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
                   }}
                   className="rounded px-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                   title="Đóng khung chat"
+                  aria-label="Đóng khung chat"
                 >
                   ✕
                 </button>
               </div>
 
-              <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
-                {messages.length === 0 ? (
-                  <p className="py-4 text-center text-[10px] text-slate-500">
-                    Bắt đầu mật đàm bí mật. Shift+Click tỉnh trên bản đồ để chèn địa danh.
-                  </p>
-                ) : (
-                  messages.map((msg) => {
-                    const isMine = msg.senderWarlordId === matchState.myWarlordId;
-                    const senderColor = msg.senderWarlordId
-                      ? WARLORD_MAP[msg.senderWarlordId].color
-                      : "#cbd5e1";
-                    return (
-                      <div
-                        key={msg.messageId}
-                        className={`group flex flex-col ${isMine ? "items-end" : "items-start"}`}
-                      >
-                        {!isMine && (
-                          <span className="mb-0.5 text-[9px] font-semibold" style={{ color: senderColor }}>
-                            {msg.senderDisplayName}
-                          </span>
-                        )}
-                        <div className="flex items-start gap-1">
-                          <div
-                            className={`max-w-[195px] rounded-xl px-2.5 py-1 leading-snug break-words ${
-                              isMine
-                                ? "bg-amber-500/20 text-amber-100"
-                                : "bg-slate-800 text-slate-100"
-                            }`}
-                          >
-                            {msg.content}
-                          </div>
-                          {!isMine && onReportMessage && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onReportMessage({
-                                  messageId: msg.messageId,
-                                  channelId: msg.channelId,
-                                  targetWarlordId: msg.senderWarlordId,
-                                  roundNumber: msg.round,
-                                  senderDisplayName: msg.senderDisplayName,
-                                })
-                              }
-                              className="mt-1 text-[10px] text-slate-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
-                              title="Báo cáo tin nhắn"
-                            >
-                              ⚑
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+              <PrivateMessagesList
+                messages={messages}
+                myWarlordId={matchState.myWarlordId}
+                onReportMessage={onReportMessage}
+              />
 
               <form
                 onSubmit={(ev) => handleSend(ev, channelId)}
@@ -217,6 +259,7 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
                 type="button"
                 onClick={() => setCreateOpen(false)}
                 className="text-slate-400 hover:text-white"
+                aria-label="Đóng bảng tạo mật đàm"
               >
                 ✕
               </button>

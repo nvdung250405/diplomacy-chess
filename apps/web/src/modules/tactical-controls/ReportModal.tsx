@@ -1,5 +1,5 @@
 import type { WarlordId } from "@diplomacy-chess/game-core";
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { apiClient } from "../lobby-network/api-client.js";
 import type { ModerationReportReason } from "../lobby-network/types.js";
 
@@ -31,6 +31,21 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const titleId = useId();
+  const selectRef = useRef<HTMLSelectElement | null>(null);
+
+  useEffect(() => {
+    if (!target) return;
+    selectRef.current?.focus();
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [target, onClose]);
 
   if (!target) return null;
 
@@ -66,13 +81,19 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
       <div className="w-full max-w-md rounded-2xl border border-rose-500/50 bg-slate-900 p-5 text-xs shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-rose-200">Báo cáo vi phạm</h2>
+          <h2 id={titleId} className="text-sm font-bold text-rose-200">Báo cáo vi phạm</h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại báo cáo"
             className="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             ✕
@@ -91,6 +112,7 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
               Lý do vi phạm
             </label>
             <select
+              ref={selectRef}
               value={reason}
               onChange={(e) => setReason(e.target.value as ModerationReportReason)}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"

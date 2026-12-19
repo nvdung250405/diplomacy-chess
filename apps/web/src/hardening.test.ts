@@ -1,0 +1,297 @@
+import { resolveMatchConfig } from "@diplomacy-chess/game-core";
+import type { Socket } from "socket.io-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_MESSAGES_PER_CHANNEL, useChatStore } from "./modules/chat-overlay/chat-store.js";
+import { ApiClient, ApiError, apiClient } from "./modules/lobby-network/api-client.js";
+import {
+  GameSocketClient,
+  gameSocket,
+  type ConnectionStatus,
+} from "./modules/lobby-network/socket-client.js";
+import { useLobbyStore } from "./modules/lobby-network/stores/lobby-store.js";
+import type { AuthResponse, ChatMessageView, RoomDetail } from "./modules/lobby-network/types.js";
+
+function createFakeSocket() {
+  const handlers = new Map<string, Array<(...args: unknown[]) => void>>();
+  const ioHandlers = new Map<string, Array<(...args: unknown[]) => void>>();
+  const fake = {
+    connected: false,
+    auth: {} as Record<string, unknown>,
+    emitted: [] as Array<{ event: string; payload: unknown }>,
+    connectCalls: 0,
+    disconnectCalls: 0,
+    on(event: string, fn: (...args: unknown[]) => void) {
+      const list = handlers.get(event) ?? [];
+      list.push(fn);
+      handlers.set(event, list);
+      return fake;
+    },
+    emit(event: string, payload: unknown) {
+      fake.emitted.push({ event, payload });
+      return fake;
+    },
+    connect() {
+      fake.connectCalls += 1;
+      return fake;
+    },
+    disconnect() {
+      fake.disconnectCalls += 1;
+      fake.connected = false;
+      return fake;
+    },
+    io: {
+      on(event: string, fn: (...args: unknown[]) => void) {
+        const list = ioHandlers.get(event) ?? [];
+        list.push(fn);
+        ioHandlers.set(event, list);
+      },
+    },
+    trigger(event: string, ...args: unknown[]) {
+      if (event === "connect") fake.connected = true;
+      if (event === "disconnect") fake.connected = false;
+      for (const fn of handlers.get(event) ?? []) {
+        fn(...args);
+      }
+    },
+    triggerIo(event: string, ...args: unknown[]) {
+      for (const fn of ioHandlers.get(event) ?? []) {
+        fn(...args);
+      }
+    },
+  };
+  return fake;
+}
+
+function makeMessage(idx: number, channelId = "ch-1", matchId = "match-1"): ChatMessageView {
+  return {
+    matchId,
+    channelId,
+    messageId: `msg-${idx}`,
+    senderWarlordId: "DINH_BO_LINH",
+    senderDisplayName: "Đinh Bộ Lĩnh",
+    content: `Tin nhắn ${idx}`,
+    mentionedProvinceIds: [],
+    round: 1,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, idx)).toISOString(),
+  };
+}
+
+describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    useChatStore.getState().reset();
+  });
+
+  it("caps chat-store messages at 200 per channel on append and history merge", () => {
+    const fakeSocket = createFakeSocket();
+    const originalOn = gameSocket.on.bind(gameSocket);
+    const localListeners = new Map<string, (payload: unknown) => void>();
+
+    vi.spyOn(gameSocket, "on").mockImplementation((event, handler) => {
+      localListeners.set(event, handler as (payload: unknown) => void);
+      return () => {
+        localListeners.delete(event);
+      };
+    });
+    vi.spyOn(gameSocket, "requestChatHistory").mockImplementation(() => undefined);
+
+    const unbind = useChatStore.getState().bindSocketEvents();
+    useChatStore.getState().setMatchContext("match-1", [
+      { channelId: "ch-1", channelType: "PUBLIC", memberWarlordIds: [], unreadCount: 0 },
+    ]);
+
+    const publicHandler = localListeners.get("chat:public:message");
+    const historyHandler = localListeners.get("chat:history:result");
+    expect(publicHandler).toBeDefined();
+    expect(historyHandler).toBeDefined();
+
+    for (let i = 1; i <= 230; i += 1) {
+      publicHandler?.(makeMessage(i));
+    }
+
+    let msgs = useChatStore.getState().messagesByChannel["ch-1"] ?? [];
+    expect(msgs).toHaveLength(MAX_MESSAGES_PER_CHANNEL);
+    expect(msgs[0]?.messageId).toBe("msg-31");
+    expect(msgs[msgs.length - 1]?.messageId).toBe("msg-230");
+
+    // History merge should also stay capped at 200
+    const batch = Array.from({ length: 220 }, (_, i) => makeMessage(i + 500));
+    historyHandler?.({ channelId: "ch-1", messages: batch });
+    msgs = useChatStore.getState().messagesByChannel["ch-1"] ?? [];
+    expect(msgs).toHaveLength(MAX_MESSAGES_PER_CHANNEL);
+    expect(msgs[msgs.length - 1]?.messageId).toBe("msg-719");
+
+    unbind();
+    expect(originalOn).toBeDefined();
+    expect(fakeSocket).toBeDefined();
+  });
+
+  it("throws ApiError(408, ERR_TIMEOUT) on request timeout and deduplicates concurrent refresh calls", async () => {
+    const client = new ApiClient("http://api.test", { timeoutMs: 25 });
+
+    // Timeout test
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    await expect(client.getMapPresets()).rejects.toSatisfy(
+      (err: unknown) => err instanceof ApiError && err.status === 408 && err.code === "ERR_TIMEOUT",
+    );
+
+    // Single-flight refresh test
+    let currentAccess = "expired-token";
+    let refreshCalls = 0;
+    const refreshedAuth: AuthResponse = {
+      accessToken: "fresh-token",
+      refreshToken: "fresh-refresh",
+      expiresInSeconds: 900,
+      user: {
+        id: "u1",
+        email: null,
+        username: "Guest1",
+        isGuest: true,
+        createdAt: new Date().toISOString(),
+      },
+    };
+    const onRefreshed = vi.fn((auth: AuthResponse) => {
+      currentAccess = auth.accessToken;
+    });
+    const onExpired = vi.fn();
+
+    client.setTokenProvider({
+      getAccessToken: () => currentAccess,
+      getRefreshToken: () => "old-refresh",
+      onTokensRefreshed: onRefreshed,
+      onAuthExpired: onExpired,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/refresh")) {
+        refreshCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(JSON.stringify(refreshedAuth), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const authHeader = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      if (authHeader === "Bearer fresh-token") {
+        return new Response(JSON.stringify({ id: "u1", email: null, username: "Guest1", isGuest: true, createdAt: refreshedAuth.user.createdAt }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ code: "ERR_UNAUTHORIZED", message: "Expired" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const [me1, me2] = await Promise.all([client.getMe(), client.getMe()]);
+    expect(me1.id).toBe("u1");
+    expect(me2.id).toBe("u1");
+    expect(refreshCalls).toBe(1);
+    expect(onRefreshed).toHaveBeenCalledTimes(1);
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+
+  it("tracks socket connection status and refreshes token on connect_error(ERR_UNAUTHORIZED)", async () => {
+    const fakeSocket = createFakeSocket();
+    const statuses: ConnectionStatus[] = [];
+    const client = new GameSocketClient(
+      "http://ws.test",
+      () => fakeSocket as unknown as Socket,
+    );
+
+    const onRefreshToken = vi.fn<() => Promise<string | null>>(async () => "new-jwt-token");
+    const onAuthExpired = vi.fn();
+    client.setAuthHandlers({ onRefreshToken, onAuthExpired });
+    client.onStatusChange((status) => statuses.push(status));
+
+    client.connect("old-jwt-token");
+    expect(client.getConnectionStatus()).toBe("reconnecting");
+
+    fakeSocket.trigger("connect");
+    expect(client.getConnectionStatus()).toBe("connected");
+
+    // Duplicate unauthorized errors while refresh is in-flight only trigger 1 refresh
+    fakeSocket.trigger("connect_error", new Error("ERR_UNAUTHORIZED"));
+    fakeSocket.trigger("connect_error", new Error("ERR_UNAUTHORIZED"));
+    expect(client.getConnectionStatus()).toBe("reconnecting");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onRefreshToken).toHaveBeenCalledTimes(1);
+    expect(fakeSocket.auth).toEqual({ token: "new-jwt-token" });
+    expect(fakeSocket.connectCalls).toBe(1);
+    expect(onAuthExpired).not.toHaveBeenCalled();
+
+    // When refresh returns null -> disconnects & notifies onAuthExpired
+    onRefreshToken.mockResolvedValueOnce(null);
+    fakeSocket.trigger("connect_error", new Error("ERR_UNAUTHORIZED"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onAuthExpired).toHaveBeenCalledTimes(1);
+    expect(client.getConnectionStatus()).toBe("disconnected");
+    expect(statuses).toContain("connected");
+    expect(statuses).toContain("reconnecting");
+    expect(statuses).toContain("disconnected");
+  });
+
+  it("passes Idempotency-Key when lobby-store calls createRoom and startMatch", async () => {
+    const mockRoom: RoomDetail = {
+      roomCode: "ABC123",
+      status: "OPEN",
+      hostUserId: "host-1",
+      isPublic: true,
+      mapSeed: 101,
+      config: resolveMatchConfig("BLITZ"),
+      members: [],
+      warningLowPlayers: false,
+      matchId: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const createSpy = vi.spyOn(apiClient, "createRoom").mockResolvedValue(mockRoom);
+    const startSpy = vi
+      .spyOn(apiClient, "startMatch")
+      .mockResolvedValue({ matchId: "match-uuid", roomCode: "ABC123" });
+    vi.spyOn(apiClient, "previewMap").mockResolvedValue({
+      generatorVersion: "2.5.0",
+      preset: "small_5",
+      seed: 101,
+      grid: { cols: 1, rows: 1, cellSize: 30, tiles: [["LAND"]] },
+      provinces: [],
+      factions: [],
+      edges: [],
+      validation: {
+        tier1: { ok: true, landCount: 1, seaCount: 0, riverCount: 0, bridgeCount: 0, mountainCount: 0, minEdgeLand: 0, pinches: 0, riverPools: 0, riverToSea: true },
+        tier2: { ok: true, provinceCount: 0, totalSize: 0, minSize: 0, maxSize: 0, avgSize: 0, stdDev: 0, connected: true, bridges: 0, landBridges: 0, isolatedProvinces: 0, articulationPoints: 0 },
+        tier3: { ok: true, factionCount: 0, totalSC: 0, neutralSC: 0, capitalMinDist: 0, capitalMaxDist: 0, capitalThreatOverlap: 0, balanceGrade: "S", scSpread: 0 },
+      },
+    } as never);
+    vi.spyOn(gameSocket, "joinRoom").mockImplementation(() => undefined);
+
+    const created = await useLobbyStore.getState().createRoom({ preset: "BLITZ", isPublic: true });
+    expect(created?.roomCode).toBe("ABC123");
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const createKey = createSpy.mock.calls[0]?.[1];
+    expect(typeof createKey).toBe("string");
+    expect((createKey ?? "").length).toBeGreaterThanOrEqual(16);
+
+    const startedMatchId = await useLobbyStore.getState().startMatch();
+    expect(startedMatchId).toBe("match-uuid");
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    const startKey = startSpy.mock.calls[0]?.[1];
+    expect(typeof startKey).toBe("string");
+    expect((startKey ?? "").length).toBeGreaterThanOrEqual(16);
+    expect(startKey).not.toBe(createKey);
+  });
+});

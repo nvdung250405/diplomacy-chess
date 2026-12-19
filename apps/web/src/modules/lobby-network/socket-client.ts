@@ -45,19 +45,65 @@ export interface ServerToClientEvents {
   "socket:error": (payload: SocketErrorPayload) => void;
 }
 
+export type ConnectionStatus = "connected" | "reconnecting" | "disconnected";
+
+export interface SocketAuthHandlers {
+  onRefreshToken(): Promise<string | null>;
+  onAuthExpired(): void;
+}
+
+export type SocketFactory = (url: string, options: Parameters<typeof io>[1]) => Socket;
+
 export class GameSocketClient {
   private readonly url: string;
+  private readonly socketFactory: SocketFactory;
   private socket: Socket | null = null;
   private activeToken: string | null = null;
   private activeRoomCode: string | null = null;
   private activeMatchId: string | null = null;
+  private connectionStatus: ConnectionStatus = "disconnected";
+  private authHandlers: SocketAuthHandlers | null = null;
+  private refreshingToken = false;
+  private readonly statusListeners = new Set<(status: ConnectionStatus) => void>();
   private readonly listeners = new Map<
     keyof ServerToClientEvents,
     Set<(...args: never[]) => void>
   >();
 
-  constructor(url: string = readSocketUrl()) {
+  constructor(
+    url: string = readSocketUrl(),
+    socketFactory: SocketFactory = (targetUrl, opts) => io(targetUrl, opts),
+  ) {
     this.url = url;
+    this.socketFactory = socketFactory;
+  }
+
+  public setAuthHandlers(handlers: SocketAuthHandlers): void {
+    this.authHandlers = handlers;
+  }
+
+  public getConnectionStatus(): ConnectionStatus {
+    return this.connectionStatus;
+  }
+
+  public onStatusChange(handler: (status: ConnectionStatus) => void): () => void {
+    this.statusListeners.add(handler);
+    handler(this.connectionStatus);
+    return () => {
+      this.statusListeners.delete(handler);
+    };
+  }
+
+  private setConnectionStatus(next: ConnectionStatus): void {
+    if (this.connectionStatus === next) return;
+    this.connectionStatus = next;
+    for (const listener of this.statusListeners) {
+      listener(next);
+    }
+  }
+
+  public isRefreshingAuth(): boolean {
+    return this.refreshingToken;
   }
 
   public connect(token: string): void {
@@ -66,13 +112,19 @@ export class GameSocketClient {
     }
 
     if (this.socket && this.activeToken !== token) {
+      if (this.refreshingToken) {
+        this.activeToken = token;
+        this.socket.auth = { token };
+        return;
+      }
       this.socket.disconnect();
       this.socket = null;
     }
 
     this.activeToken = token;
     if (!this.socket) {
-      const sock = io(this.url, {
+      this.setConnectionStatus("reconnecting");
+      const sock = this.socketFactory(this.url, {
         transports: ["websocket"],
         reconnection: true,
         reconnectionAttempts: Infinity,
@@ -81,11 +133,52 @@ export class GameSocketClient {
       });
 
       sock.on("connect", () => {
+        this.setConnectionStatus("connected");
         if (this.activeMatchId) {
           sock.emit("match:sync", { matchId: this.activeMatchId });
         } else if (this.activeRoomCode) {
           sock.emit("room:join", { roomCode: this.activeRoomCode });
         }
+      });
+
+      sock.on("disconnect", (reason: string) => {
+        if (reason === "io client disconnect" || !this.activeToken) {
+          this.setConnectionStatus("disconnected");
+        } else {
+          this.setConnectionStatus("reconnecting");
+        }
+      });
+
+      sock.io?.on("reconnect_attempt", () => {
+        if (this.activeToken) {
+          this.setConnectionStatus("reconnecting");
+        }
+      });
+
+      sock.on("connect_error", (err: Error) => {
+        const message = err?.message ?? "";
+        if (message.includes("ERR_UNAUTHORIZED") && this.authHandlers) {
+          if (this.refreshingToken) return;
+          this.refreshingToken = true;
+          this.setConnectionStatus("reconnecting");
+          void this.authHandlers
+            .onRefreshToken()
+            .then((newToken) => {
+              if (newToken && this.socket === sock) {
+                this.activeToken = newToken;
+                sock.auth = { token: newToken };
+                sock.connect();
+              } else if (!newToken) {
+                this.disconnect();
+                this.authHandlers?.onAuthExpired();
+              }
+            })
+            .finally(() => {
+              this.refreshingToken = false;
+            });
+          return;
+        }
+        this.setConnectionStatus("reconnecting");
       });
 
       const events: (keyof ServerToClientEvents)[] = [
@@ -116,6 +209,7 @@ export class GameSocketClient {
 
       this.socket = sock;
     } else if (!this.socket.connected) {
+      this.setConnectionStatus("reconnecting");
       this.socket.auth = { token };
       this.socket.connect();
     }
@@ -129,6 +223,7 @@ export class GameSocketClient {
       this.socket.disconnect();
       this.socket = null;
     }
+    this.setConnectionStatus("disconnected");
   }
 
   public on<K extends keyof ServerToClientEvents>(

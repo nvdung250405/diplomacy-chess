@@ -18,6 +18,7 @@ export type FocusedChatTarget =
   | { readonly type: "PRIVATE"; readonly channelId: string };
 
 const EMPTY_DRAFT: ChatDraftState = { text: "", mentionedIds: [] };
+export const MAX_MESSAGES_PER_CHANNEL = 200;
 
 export function draftKeyForTarget(target: FocusedChatTarget): string {
   if (target.type === "PRIVATE") return `PRIVATE:${target.channelId}`;
@@ -53,6 +54,11 @@ interface ChatStoreState {
   bindSocketEvents: () => () => void;
 }
 
+function capMessages(messages: ChatMessageView[]): ChatMessageView[] {
+  if (messages.length <= MAX_MESSAGES_PER_CHANNEL) return messages;
+  return messages.slice(messages.length - MAX_MESSAGES_PER_CHANNEL);
+}
+
 function appendUniqueMessage(
   existing: readonly ChatMessageView[] | undefined,
   incoming: ChatMessageView,
@@ -62,7 +68,7 @@ function appendUniqueMessage(
     return list;
   }
   list.push(incoming);
-  return list;
+  return capMessages(list);
 }
 
 export const useChatStore = create<ChatStoreState>((set, get) => ({
@@ -376,8 +382,8 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         for (const msg of state.messagesByChannel[payload.channelId] ?? []) {
           merged.set(msg.messageId, msg);
         }
-        const sorted = [...merged.values()].sort((a, b) =>
-          a.createdAt.localeCompare(b.createdAt),
+        const sorted = capMessages(
+          [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
         );
         return {
           messagesByChannel: {

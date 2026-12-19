@@ -1,5 +1,6 @@
 import { WARLORD_MAP, type PlayerScopedMatchState } from "@diplomacy-chess/game-core";
-import type { FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { draftKeyForTarget, useChatStore } from "./chat-store.js";
 import type { ReportMessageInfo } from "./PublicChatOverlay.js";
 
@@ -10,29 +11,47 @@ export interface SpectatorChatOverlayProps {
 
 export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorChatOverlayProps) {
   const {
-    channels,
-    messagesByChannel,
-    unreadByChannel,
-    draftsByKey,
+    specChannel,
     spectatorExpanded,
     setSpectatorExpanded,
     setDraftText,
     setFocusedTarget,
     sendMessageForTarget,
-  } = useChatStore();
-
-  if (matchState.viewerRole !== "SPECTATOR") return null;
-
-  const specChannel = channels.find((c) => c.channelType === "SPECTATOR");
-  if (!specChannel) return null;
-
-  const messages = messagesByChannel[specChannel.channelId] ?? [];
-  const unread = unreadByChannel[specChannel.channelId] ?? 0;
+  } = useChatStore(
+    useShallow((s) => ({
+      specChannel: s.channels.find((c) => c.channelType === "SPECTATOR"),
+      spectatorExpanded: s.spectatorExpanded,
+      setSpectatorExpanded: s.setSpectatorExpanded,
+      setDraftText: s.setDraftText,
+      setFocusedTarget: s.setFocusedTarget,
+      sendMessageForTarget: s.sendMessageForTarget,
+    })),
+  );
+  const specChannelId = specChannel?.channelId;
+  const messages = useChatStore((s) =>
+    specChannelId ? s.messagesByChannel[specChannelId] : undefined,
+  );
+  const unread = useChatStore((s) =>
+    specChannelId ? (s.unreadByChannel[specChannelId] ?? 0) : 0,
+  );
   const target = { type: "SPECTATOR" as const };
-  const draft = draftsByKey[draftKeyForTarget(target)] ?? {
+  const draft = useChatStore(
+    (s) => s.draftsByKey[draftKeyForTarget(target)],
+  ) ?? {
     text: "",
     mentionedIds: [],
   };
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const safeMessages = messages ?? [];
+
+  useEffect(() => {
+    if (spectatorExpanded && listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [spectatorExpanded, safeMessages.length]);
+
+  if (matchState.viewerRole !== "SPECTATOR" || !specChannel) return null;
 
   const handleSubmit = (ev: FormEvent): void => {
     ev.preventDefault();
@@ -56,18 +75,19 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
               type="button"
               onClick={() => setSpectatorExpanded(false)}
               className="rounded px-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="Đóng khung chat khán giả"
             >
               ✕
             </button>
           </div>
 
-          <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
-            {messages.length === 0 ? (
+          <div ref={listRef} className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
+            {safeMessages.length === 0 ? (
               <p className="py-6 text-center text-[10px] text-slate-500">
                 Chưa có tin nhắn khán giả nào.
               </p>
             ) : (
-              messages.map((msg) => {
+              safeMessages.map((msg) => {
                 const color = msg.senderWarlordId
                   ? WARLORD_MAP[msg.senderWarlordId].color
                   : "#7dd3fc";
@@ -93,6 +113,7 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
                         }
                         className="shrink-0 text-[10px] text-slate-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
                         title="Báo cáo tin nhắn"
+                        aria-label="Báo cáo tin nhắn"
                       >
                         ⚑
                       </button>
