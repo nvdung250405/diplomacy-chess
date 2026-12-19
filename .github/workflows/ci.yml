@@ -83,6 +83,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build game-core for staging tests
+        run: pnpm --filter @diplomacy-chess/game-core build
+
       - name: Install Playwright Chromium
         run: pnpm --filter @diplomacy-chess/staging-tests exec playwright install --with-deps chromium
 
