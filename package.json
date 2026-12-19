@@ -13,6 +13,12 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && npx --yes @redocly/cli lint docs/openapi.yaml",
+    "staging:up": "docker compose -f docker-compose.staging.yml up -d --build --wait",
+    "staging:down": "docker compose -f docker-compose.staging.yml down -v",
+    "test:staging:pg": "pnpm --filter @diplomacy-chess/staging-tests test:pg",
+    "test:staging:e2e": "pnpm --filter @diplomacy-chess/staging-tests test:e2e",
+    "test:staging": "pnpm --filter @diplomacy-chess/staging-tests test:all",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\""
   },

@@ -70,7 +70,7 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
   };
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-30 flex items-end gap-3">
+    <div className="pointer-events-none fixed right-4 bottom-4 z-30 flex items-end gap-3 lg:right-[calc(25%+1rem)]">
       {/* Up to 2 open private chat windows side-by-side */}
       <div className="flex items-end gap-2">
         {openPrivateChannelIds.map((channelId) => {

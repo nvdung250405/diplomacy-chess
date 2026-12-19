@@ -1,0 +1,27 @@
+{
+  "name": "@diplomacy-chess/staging-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:pg": "vitest run --config vitest.config.ts",
+    "test:e2e": "playwright test --config playwright.config.ts",
+    "test:all": "pnpm test:pg && pnpm test:e2e",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@diplomacy-chess/game-core": "workspace:*",
+    "@diplomacy-chess/server": "workspace:*",
+    "drizzle-orm": "^0.41.0",
+    "pg": "^8.14.1",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.2",
+    "@types/pg": "^8.11.13",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

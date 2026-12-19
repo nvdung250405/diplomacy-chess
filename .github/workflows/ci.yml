@@ -26,7 +26,7 @@ jobs:
           node-version: 22
 
       - name: Validate GitHub workflow & config YAML syntax
-        run: npx --yes yaml-lint .github/dependabot.yml .github/workflows/*.yml
+        run: npx --yes yaml-lint .github/dependabot.yml .github/workflows/*.yml render.yaml
 
       - name: Lint OpenAPI 3.1.0 specification
         run: npx --yes @redocly/cli lint docs/openapi.yaml
@@ -61,3 +61,52 @@ jobs:
 
       - name: Build workspaces
         run: pnpm build
+
+  staging-e2e:
+    name: Staging Docker (PostgreSQL, Crash Recovery & Playwright E2E)
+    needs: [docs-contract-check, monorepo-ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @diplomacy-chess/staging-tests exec playwright install --with-deps chromium
+
+      - name: Build and start staging Docker stack
+        run: docker compose -f docker-compose.staging.yml up -d --build --wait
+
+      - name: Run real PostgreSQL & container crash recovery tests
+        run: pnpm test:staging:pg
+
+      - name: Run Playwright multi-browser E2E tests
+        run: pnpm test:staging:e2e
+
+      - name: Dump server logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.staging.yml logs --tail=100 server
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/playwright-report/
+          retention-days: 7
+
+      - name: Tear down staging Docker stack
+        if: always()
+        run: docker compose -f docker-compose.staging.yml down -v

@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function enterAsGuest(page: Page, displayName: string): Promise<void> {
+  await page.goto("/");
+  await page.getByPlaceholder("Biệt danh (tùy chọn)").fill(displayName);
+  await page.getByRole("button", { name: "Chơi ngay" }).click();
+  await expect(page.getByText("Sảnh chờ Loạn 12 Sứ Quân")).toBeVisible();
+}
+
+test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early lock -> Surrender & Full Replay", async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  const pageB = await ctxB.newPage();
+
+  try {
+    // 1. Both players enter via Guest quick play
+    await Promise.all([
+      enterAsGuest(pageA, "E2E_PlayerA"),
+      enterAsGuest(pageB, "E2E_PlayerB"),
+    ]);
+
+    // 2. Player A creates a BLITZ room and verifies SVG map preview renders
+    await pageA.getByRole("button", { name: /BLITZ/ }).click();
+    await expect(pageA.getByText("Xem trước bản đồ")).toBeVisible();
+    await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+
+    const roomCodeBadge = pageA
+      .locator("header")
+      .locator("span.font-mono")
+      .first();
+    const roomCode = (await roomCodeBadge.innerText()).trim();
+    expect(roomCode.length).toBeGreaterThanOrEqual(4);
+
+    // 3. Player B joins the room by code, then Player A starts the match
+    await pageB.getByPlaceholder(/Nhập mã phòng/).fill(roomCode);
+    await pageB.getByRole("button", { name: "Vào phòng" }).click();
+    await expect(pageB.getByText(roomCode)).toBeVisible();
+
+    await expect(pageA.getByText("Thành viên (2/")).toBeVisible();
+    await pageA.getByRole("button", { name: /Bắt đầu trận/ }).click();
+
+    // 4. Both enter the live SVG match board
+    await Promise.all([
+      expect(pageA.getByRole("button", { name: "Khóa lệnh vòng 1" })).toBeVisible(),
+      expect(pageB.getByRole("button", { name: "Khóa lệnh vòng 1" })).toBeVisible(),
+    ]);
+    await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+    await expect(pageB.locator("#layer-provinces path").first()).toBeVisible();
+
+    // 5. Public TFT chat + Shift+Click province mention
+    await pageA.getByRole("button", { name: "Enter" }).click();
+    const publicInputA = pageA.getByPlaceholder(/Nhắn tin\.\.\./);
+    await expect(publicInputA).toBeVisible();
+    await publicInputA.focus();
+
+    const firstProvinceGroup = pageA.locator("#layer-provinces > g").first();
+    const provinceName = (await firstProvinceGroup.locator("text").last().textContent())?.trim() ?? "";
+    expect(provinceName.length).toBeGreaterThan(0);
+
+    await firstProvinceGroup.locator("path").first().click({ modifiers: ["Shift"], force: true });
+    await expect(publicInputA).toHaveValue(new RegExp(`\\[${provinceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\]`));
+
+    await publicInputA.fill(`${await publicInputA.inputValue()} Chào bạn!`);
+    await pageA.locator("form").filter({ has: publicInputA }).getByRole("button", { name: "Gửi" }).click();
+
+    await expect(pageB.getByText(/Chào bạn!/)).toBeVisible();
+
+    // 6. Private 1-1 chat via Chat Heads dock
+    await pageA.getByRole("button", { name: /Mật đàm/ }).click();
+    const peerPopover = pageA.locator("div.w-60").filter({ hasText: "Mật đàm mới" });
+    await expect(peerPopover).toBeVisible();
+    await peerPopover.locator("div.max-h-40 button").first().click();
+    await peerPopover.getByRole("button", { name: /Mở kênh \(1\// }).click();
+
+    const privateInputA = pageA.getByPlaceholder("Gửi mật đàm...");
+    await expect(privateInputA).toBeVisible();
+    await privateInputA.fill("Mật đàm staging ok");
+    await pageA.locator("form").filter({ has: privateInputA }).getByRole("button", { name: "Gửi" }).click();
+
+    // Player B receives the private channel and message immediately
+    await expect(pageB.getByText("Mật đàm staging ok")).toBeVisible();
+
+    // 7. Early lock by both players resolves round 1 immediately -> round 2
+    await pageA.getByRole("button", { name: "Khóa lệnh vòng 1" }).click();
+    await pageB.getByRole("button", { name: "Khóa lệnh vòng 1" }).click();
+
+    await Promise.all([
+      expect(pageA.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
+      expect(pageB.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
+    ]);
+
+    // 8. Player B surrenders -> both see Match Finished modal -> Full Replay bar
+    await pageB.getByRole("button", { name: "Đầu hàng" }).click();
+    await pageB.getByRole("button", { name: "Xác nhận" }).click();
+
+    await Promise.all([
+      expect(pageA.getByText("Trận đấu kết thúc")).toBeVisible(),
+      expect(pageB.getByText("Trận đấu kết thúc")).toBeVisible(),
+    ]);
+
+    await pageA.getByRole("button", { name: "Xem Full Replay" }).click();
+    await expect(pageA.getByRole("banner").getByText("Full Replay", { exact: true })).toBeVisible();
+    await expect(pageA.getByText("Full Replay", { exact: true }).nth(1)).toBeVisible();
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});

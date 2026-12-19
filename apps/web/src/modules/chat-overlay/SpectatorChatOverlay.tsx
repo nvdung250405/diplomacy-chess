@@ -40,7 +40,7 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
   };
 
   return (
-    <div className="fixed right-4 bottom-4 z-30 flex flex-col items-end">
+    <div className="fixed right-4 bottom-4 z-30 flex flex-col items-end lg:right-[calc(25%+1rem)]">
       {spectatorExpanded && (
         <div className="mb-2 flex h-72 w-72 flex-col overflow-hidden rounded-2xl border border-sky-500/60 bg-slate-950/95 shadow-2xl backdrop-blur-md">
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px]">
