@@ -85,6 +85,25 @@ function getWarlordInitials(warlordId: WarlordId): string {
   return `${prev[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
 }
 
+function buildStarPoints(cx: number, cy: number, outerR: number, innerR: number): string {
+  const pts: string[] = [];
+  for (let i = 0; i < 10; i += 1) {
+    const angle = (-Math.PI / 2) + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    pts.push(`${(cx + r * Math.cos(angle)).toFixed(2)},${(cy + r * Math.sin(angle)).toFixed(2)}`);
+  }
+  return pts.join(" ");
+}
+
+function buildDiamondPoints(cx: number, cy: number, radius: number): string {
+  return [
+    `${cx.toFixed(2)},${(cy - radius).toFixed(2)}`,
+    `${(cx + radius).toFixed(2)},${cy.toFixed(2)}`,
+    `${cx.toFixed(2)},${(cy + radius).toFixed(2)}`,
+    `${(cx - radius).toFixed(2)},${cy.toFixed(2)}`,
+  ].join(" ");
+}
+
 interface RenderableArrow {
   readonly key: string;
   readonly originId: string;
@@ -539,7 +558,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   return (
     <div
       className={`relative h-full w-full overflow-hidden bg-[#2d515d] select-none ${
-        isPreview ? "rounded-xl border border-amber-900/50" : ""
+        isPreview ? "rounded-xl border border-amber-900/50" : "pt-12 pb-14"
       } ${className}`}
     >
       <svg
@@ -564,6 +583,15 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
         }}
       >
         <defs>
+          <filter id="unitShadow" x="-35%" y="-35%" width="170%" height="170%">
+            <feDropShadow
+              dx="0"
+              dy="1.6"
+              stdDeviation="1.2"
+              floodColor="#020617"
+              floodOpacity="0.6"
+            />
+          </filter>
           <marker id="arrowRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1 L 10 5 L 0 9 z" fill={ARROW_COLORS.PRIMARY_ATTACK} />
           </marker>
@@ -678,35 +706,65 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                   )}
                   {isCity && (
                     <g pointerEvents="none">
-                      {isCapital && (
-                        <circle
-                          cx={prov.cx}
-                          cy={prov.cy}
-                          r={Math.max(8, geometry.cellSize * 0.42)}
-                          fill="none"
+                      {isCapital ? (
+                        <polygon
+                          points={buildStarPoints(
+                            prov.cx,
+                            prov.cy,
+                            Math.max(12, geometry.cellSize * 0.52),
+                            Math.max(12, geometry.cellSize * 0.52) * 0.48,
+                          )}
+                          fill={wl ? wl.color : "#f8fafc"}
                           stroke={wl?.dark ?? "#3b2f21"}
-                          strokeWidth={1.8}
+                          strokeWidth={1.5}
+                          strokeLinejoin="round"
                         />
+                      ) : (
+                        (() => {
+                          const s = Math.max(13, geometry.cellSize * 0.6);
+                          const innerS = s * 0.56;
+                          return (
+                            <>
+                              <rect
+                                x={prov.cx - s / 2}
+                                y={prov.cy - s / 2}
+                                width={s}
+                                height={s}
+                                rx={2}
+                                fill={wl ? wl.color : "#f8fafc"}
+                                fillOpacity={wl ? 0.85 : 1}
+                                stroke={wl ? wl.dark : "#475569"}
+                                strokeWidth={1.4}
+                              />
+                              <rect
+                                x={prov.cx - innerS / 2}
+                                y={prov.cy - innerS / 2}
+                                width={innerS}
+                                height={innerS}
+                                rx={1}
+                                fill="none"
+                                stroke={wl ? wl.dark : "#475569"}
+                                strokeOpacity={0.55}
+                                strokeWidth={1}
+                              />
+                            </>
+                          );
+                        })()
                       )}
-                      <circle
-                        cx={prov.cx}
-                        cy={prov.cy}
-                        r={Math.max(5.5, geometry.cellSize * 0.28)}
-                        fill={wl ? wl.color : "#f8fafc"}
-                        stroke={wl?.dark ?? "#3b2f21"}
-                        strokeWidth={1.3}
-                      />
                     </g>
                   )}
                   {hasDrop && (
                     <g pointerEvents="none">
-                      <circle
-                        cx={prov.cx}
-                        cy={prov.cy}
-                        r={Math.max(8, geometry.cellSize * 0.36)}
+                      <polygon
+                        points={buildDiamondPoints(
+                          prov.cx,
+                          prov.cy,
+                          Math.max(9.5, geometry.cellSize * 0.42),
+                        )}
                         fill="#f59e0b"
                         stroke="#78350f"
                         strokeWidth={1.6}
+                        strokeLinejoin="round"
                       />
                       <text
                         x={prov.cx}
@@ -944,6 +1002,16 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                       fill={wl.color}
                       stroke={wl.dark}
                       strokeWidth={2}
+                      filter="url(#unitShadow)"
+                    />
+                    <circle
+                      cx={pg.cx}
+                      cy={pg.cy}
+                      r={Math.max(2, r - 1.8)}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeOpacity={0.32}
+                      strokeWidth={0.9}
                     />
                     <text
                       x={pg.cx}
@@ -1191,8 +1259,95 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                 </li>
               ))}
             </ul>
-            <div className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-400">
-              • Chấm đặc: ô trống hợp lệ • Vòng tròn rỗng: quân / thành thị mục tiêu • Chấm xanh trên quân: đã có lệnh.
+            <div className="mt-2 border-t border-slate-800 pt-2">
+              <div className="mb-1.5 font-semibold text-amber-200">Biểu tượng trên bản đồ</div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-[10px] text-slate-300">
+                <div className="flex items-center gap-1.5">
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+                    <rect
+                      x="2.5"
+                      y="2.5"
+                      width="11"
+                      height="11"
+                      rx="2"
+                      fill="#f8fafc"
+                      stroke="#475569"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="4.9"
+                      y="4.9"
+                      width="6.2"
+                      height="6.2"
+                      rx="0.8"
+                      fill="none"
+                      stroke="#475569"
+                      strokeOpacity="0.55"
+                      strokeWidth="0.9"
+                    />
+                  </svg>
+                  <span>Thành thị</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+                    <polygon
+                      points={buildStarPoints(8, 8, 6.8, 3.25)}
+                      fill="#f8fafc"
+                      stroke="#3b2f21"
+                      strokeWidth="1.1"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span>Thủ đô (+1 thủ)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="5.6"
+                      fill="#ef4444"
+                      stroke="#7f1d1d"
+                      strokeWidth="1.4"
+                    />
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="4.1"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeOpacity="0.35"
+                      strokeWidth="0.8"
+                    />
+                  </svg>
+                  <span>Quân cờ</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+                    <polygon
+                      points={buildDiamondPoints(8, 8, 6.4)}
+                      fill="#f59e0b"
+                      stroke="#78350f"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                    <text
+                      x="8"
+                      y="10.8"
+                      textAnchor="middle"
+                      fontSize="8"
+                      fontWeight="800"
+                      fill="#1e1b18"
+                    >
+                      ?
+                    </text>
+                  </svg>
+                  <span>Điểm rơi Bảo vật</span>
+                </div>
+              </div>
+              <div className="mt-2 text-[10px] text-slate-400">
+                • Chấm đặc: ô trống hợp lệ • Vòng tròn rỗng: quân / thành thị mục tiêu • Chấm xanh trên quân: đã có lệnh.
+              </div>
             </div>
           </div>
         )}
