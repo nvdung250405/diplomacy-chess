@@ -1,5 +1,6 @@
 import { WARLORD_MAP } from "@diplomacy-chess/game-core";
 import { useEffect, useState } from "react";
+import { getMatchStatusLabel } from "../../tactical-controls/helpers.js";
 import { apiClient } from "../api-client.js";
 import type { UserMatchHistoryItem } from "../types.js";
 
@@ -43,8 +44,10 @@ export function MatchHistoryPanel({ onResumeMatch, onOpenReplay }: MatchHistoryP
         </div>
         <button
           type="button"
+          aria-label="Làm mới lịch sử trận đấu"
+          title="Làm mới lịch sử trận đấu"
           onClick={() => void loadHistory()}
-          className="rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+          className="flex min-h-8 min-w-8 items-center justify-center rounded-md border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 max-lg:min-h-10 max-lg:min-w-10"
         >
           ↻
         </button>
@@ -95,11 +98,11 @@ export function MatchHistoryPanel({ onResumeMatch, onOpenReplay }: MatchHistoryP
                         </span>
                       ) : (
                         <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                          {item.status}
+                          {getMatchStatusLabel(item.status)}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[10px] text-slate-500">
+                    <div className="mt-0.5 text-[10px] text-slate-400">
                       {new Date(item.createdAt).toLocaleString("vi-VN")}
                     </div>
                   </div>

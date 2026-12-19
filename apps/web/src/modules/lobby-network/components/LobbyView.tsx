@@ -110,11 +110,12 @@ export function LobbyView({
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-base font-bold text-amber-100">Phòng công khai đang mở</h2>
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {([null, 5, 7, 12] as (MapSize | null)[]).map((size) => (
                   <button
                     key={String(size)}
                     type="button"
+                    aria-pressed={filterMapSize === size}
                     onClick={() => void loadRooms({ reset: true, mapSize: size })}
                     className={`rounded-md px-2.5 py-1 font-medium transition ${
                       filterMapSize === size
@@ -127,8 +128,10 @@ export function LobbyView({
                 ))}
                 <button
                   type="button"
+                  aria-label="Làm mới danh sách phòng"
+                  title="Làm mới danh sách phòng"
                   onClick={() => void loadRooms({ reset: true })}
-                  className="ml-1 rounded-md border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800"
+                  className="ml-1 flex min-h-8 min-w-8 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 max-lg:min-h-10 max-lg:min-w-10"
                 >
                   ↻
                 </button>
@@ -142,7 +145,7 @@ export function LobbyView({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Nhập mã phòng (VD: AB12CD)"
                 maxLength={12}
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-amber-100 uppercase placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-amber-100 uppercase placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
               />
               <button
                 type="submit"
@@ -216,7 +219,7 @@ export function LobbyView({
           <div className="rounded-2xl border border-amber-800/40 bg-slate-900/70 p-5">
             <h2 className="mb-1 text-base font-bold text-amber-100">Tạo phòng mới theo Preset</h2>
             <p className="mb-4 text-xs text-slate-400">
-              Chọn nhanh 1 trong 4 bộ luật chuẩn GDD v7.6; Chủ phòng vẫn tùy chỉnh chi tiết được trong phòng.
+              Chọn nhanh 1 trong 4 bộ luật chuẩn; Chủ phòng vẫn tùy chỉnh chi tiết được trong phòng.
             </p>
             <div className="space-y-3">
               {presetList.map((preset) => (

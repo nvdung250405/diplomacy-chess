@@ -8,6 +8,13 @@ export function AuthView() {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const guestNameId = useId();
+  const emailId = useId();
+  const usernameId = useId();
+  const passwordId = useId();
+  const loginTabId = useId();
+  const registerTabId = useId();
+  const authPanelId = useId();
 
   const handleGuest = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
@@ -42,17 +49,19 @@ export function AuthView() {
 
         {/* Guest Quick Play */}
         <form onSubmit={handleGuest} className="mb-5 rounded-xl border border-amber-600/40 bg-amber-950/25 p-4">
-          <label className="mb-2 block text-xs font-medium text-amber-200">
-            Vào trận nhanh (Guest)
+          <label htmlFor={guestNameId} className="mb-2 block text-xs font-medium text-amber-200">
+            Vào trận nhanh (Khách)
           </label>
           <div className="flex gap-2">
             <input
+              id={guestNameId}
               type="text"
+              autoComplete="nickname"
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
               placeholder="Biệt danh (tùy chọn)"
               maxLength={24}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             />
             <button
               type="submit"
@@ -64,16 +73,24 @@ export function AuthView() {
           </div>
         </form>
 
-        <div className="mb-4 flex items-center gap-3 text-[11px] text-slate-500">
+        <div className="mb-4 flex items-center gap-3 text-[11px] text-slate-400">
           <div className="h-px flex-1 bg-slate-700/70" />
           <span>hoặc tài khoản chính thức</span>
           <div className="h-px flex-1 bg-slate-700/70" />
         </div>
 
         {/* Tabs */}
-        <div className="mb-4 grid grid-cols-2 rounded-lg bg-slate-950/70 p-1 text-sm">
+        <div
+          role="tablist"
+          aria-label="Chọn đăng nhập hoặc đăng ký"
+          className="mb-4 grid grid-cols-2 rounded-lg bg-slate-950/70 p-1 text-sm"
+        >
           <button
+            id={loginTabId}
             type="button"
+            role="tab"
+            aria-selected={tab === "login"}
+            aria-controls={authPanelId}
             onClick={() => {
               setTab("login");
               clearError();
@@ -85,7 +102,11 @@ export function AuthView() {
             Đăng nhập
           </button>
           <button
+            id={registerTabId}
             type="button"
+            role="tab"
+            aria-selected={tab === "register"}
+            aria-controls={authPanelId}
             onClick={() => {
               setTab("register");
               clearError();
@@ -98,43 +119,61 @@ export function AuthView() {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form
+          id={authPanelId}
+          role="tabpanel"
+          aria-labelledby={tab === "login" ? loginTabId : registerTabId}
+          onSubmit={handleSubmit}
+          className="space-y-3"
+        >
           <div>
-            <label className="mb-1 block text-xs text-slate-300">Email</label>
+            <label htmlFor={emailId} className="mb-1 block text-xs text-slate-300">
+              Email
+            </label>
             <input
+              id={emailId}
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="suquan@daiviet.vn"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             />
           </div>
           {tab === "register" && (
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Tên hiển thị</label>
+              <label htmlFor={usernameId} className="mb-1 block text-xs text-slate-300">
+                Tên hiển thị
+              </label>
               <input
+                id={usernameId}
                 type="text"
+                autoComplete="username"
                 required
                 minLength={3}
                 maxLength={24}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="DinhBoLinh"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
               />
             </div>
           )}
           <div>
-            <label className="mb-1 block text-xs text-slate-300">Mật khẩu</label>
+            <label htmlFor={passwordId} className="mb-1 block text-xs text-slate-300">
+              Mật khẩu
+            </label>
             <input
+              id={passwordId}
               type="password"
+              autoComplete={tab === "login" ? "current-password" : "new-password"}
               required
               minLength={tab === "register" ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             />
           </div>
 
@@ -168,6 +207,9 @@ export function UpgradeGuestModal({ open, onClose }: UpgradeGuestModalProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const titleId = useId();
+  const upgradeEmailId = useId();
+  const upgradeUsernameId = useId();
+  const upgradePasswordId = useId();
   const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -206,43 +248,64 @@ export function UpgradeGuestModal({ open, onClose }: UpgradeGuestModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại nâng cấp tài khoản"
-            className="rounded px-2 py-0.5 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="flex min-h-8 min-w-8 items-center justify-center rounded text-sm text-slate-400 hover:bg-slate-800 hover:text-white max-lg:min-h-10 max-lg:min-w-10"
           >
             ✕
           </button>
         </div>
         <p className="mb-4 text-xs text-slate-400">
-          Giữ nguyên toàn bộ lịch sử trận đấu và nâng cấp phiên Guest thành tài khoản chính thức.
+          Giữ nguyên toàn bộ lịch sử trận đấu và nâng cấp phiên Khách thành tài khoản chính thức.
         </p>
         <form onSubmit={handleSubmit} className="space-y-3">
-          <input
-            ref={emailInputRef}
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
-          />
-          <input
-            type="text"
-            required
-            minLength={3}
-            maxLength={24}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Tên hiển thị (3–24 ký tự)"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mật khẩu (>= 8 ký tự)"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
-          />
+          <div>
+            <label htmlFor={upgradeEmailId} className="mb-1 block text-xs text-slate-300">
+              Email
+            </label>
+            <input
+              id={upgradeEmailId}
+              ref={emailInputRef}
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="suquan@daiviet.vn"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
+            />
+          </div>
+          <div>
+            <label htmlFor={upgradeUsernameId} className="mb-1 block text-xs text-slate-300">
+              Tên hiển thị (3–24 ký tự)
+            </label>
+            <input
+              id={upgradeUsernameId}
+              type="text"
+              autoComplete="username"
+              required
+              minLength={3}
+              maxLength={24}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="DinhBoLinh"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
+            />
+          </div>
+          <div>
+            <label htmlFor={upgradePasswordId} className="mb-1 block text-xs text-slate-300">
+              Mật khẩu (tối thiểu 8 ký tự)
+            </label>
+            <input
+              id={upgradePasswordId}
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
+            />
+          </div>
           {error && (
             <div className="rounded-lg border border-rose-500/50 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
               {error}

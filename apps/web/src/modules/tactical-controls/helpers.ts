@@ -1,8 +1,10 @@
 import type {
   ActionType,
   FinishReason,
+  MatchStatus,
   OrderInput,
   PhaseType,
+  PlayerStatus,
   RelicMode,
   RelicType,
 } from "@diplomacy-chess/game-core";
@@ -26,6 +28,28 @@ export function getRelicLabel(relic: RelicType): string {
 
 export function getActionLabel(action: ActionType): string {
   return action === "ATTACK" ? "Tiến công" : "Phòng thủ";
+}
+
+export function getPlayerStatusLabel(status: PlayerStatus): string {
+  switch (status) {
+    case "ALIVE":
+      return "Đang chiến đấu";
+    case "ELIMINATED":
+      return "Bị loại";
+    case "SURRENDERED":
+      return "Đầu hàng";
+  }
+}
+
+export function getMatchStatusLabel(status: MatchStatus): string {
+  switch (status) {
+    case "ACTIVE":
+      return "Đang diễn ra";
+    case "FINISHED":
+      return "Đã kết thúc";
+    case "ABORTED":
+      return "Đã hủy";
+  }
 }
 
 export function getPhaseLabel(phase: PhaseType, status: "ACTIVE" | "FINISHED" | "ABORTED"): string {

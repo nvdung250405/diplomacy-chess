@@ -16,6 +16,10 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    document.title = "Replay trận đấu — Đại Việt Cổ Đồ";
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     let active = true;
     setLoading(true);
@@ -71,7 +75,7 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
     replay.rounds.find((r) => r.roundNumber === selectedRound) ?? replay.rounds[0] ?? null;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-900/40 bg-slate-900/95 px-4 py-2.5 text-xs">
         <div className="flex items-center gap-3">
           <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 uppercase">
@@ -109,7 +113,7 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
           />
         </div>
 
-        <aside className="flex flex-col gap-3 overflow-y-auto border-l border-amber-900/40 bg-slate-900/95 p-4 text-xs lg:col-span-3">
+        <aside className="flex flex-col gap-3 border-t border-amber-900/40 bg-slate-900/95 p-4 text-xs lg:col-span-3 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           <section className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
             <h2 className="mb-2 font-bold text-amber-200">Phe chiến thắng</h2>
             <div className="flex flex-wrap gap-1.5">

@@ -182,6 +182,21 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [infoNotice]);
 
+  // Dynamic document.title for Auth & Lobby (Room/Match/Replay manage their own)
+  useEffect(() => {
+    if (!hydrated) {
+      document.title = "Đại Việt Cổ Đồ — Cờ Ngoại Giao: Loạn 12 Sứ Quân";
+      return;
+    }
+    if (!user) {
+      document.title = "Đăng nhập — Đại Việt Cổ Đồ";
+      return;
+    }
+    if (!replayMatchId && !matchId && !currentRoom) {
+      document.title = "Sảnh chờ — Đại Việt Cổ Đồ";
+    }
+  }, [hydrated, user, replayMatchId, matchId, currentRoom]);
+
   if (!hydrated) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
@@ -266,42 +281,53 @@ export function App() {
 
       <UpgradeGuestModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
 
-      {infoNotice && !toastMessage && (
-        <div
-          role="status"
-          className="fixed top-4 right-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-emerald-500/60 bg-emerald-950/95 px-4 py-2.5 text-xs text-emerald-100 shadow-2xl"
-        >
-          <span className="flex-1">{infoNotice}</span>
-          <button
-            type="button"
-            onClick={() => setInfoNotice(null)}
-            aria-label="Đóng thông báo"
-            className="text-emerald-300 hover:text-white"
+      {/* Persistent live regions so screen readers announce dynamic notifications reliably */}
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="pointer-events-none fixed top-4 right-4 z-50 flex max-w-sm flex-col gap-2"
+      >
+        {infoNotice && !toastMessage && (
+          <div
+            role="status"
+            className="pointer-events-auto flex items-center gap-3 rounded-xl border border-emerald-500/60 bg-emerald-950/95 px-4 py-2.5 text-xs text-emerald-100 shadow-2xl"
           >
-            ✕
-          </button>
-        </div>
-      )}
+            <span className="flex-1">{infoNotice}</span>
+            <button
+              type="button"
+              onClick={() => setInfoNotice(null)}
+              aria-label="Đóng thông báo"
+              className="flex min-h-8 min-w-8 items-center justify-center rounded text-emerald-300 hover:bg-emerald-900/60 hover:text-white max-lg:min-h-10 max-lg:min-w-10"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
 
-      {toastMessage && (
-        <div
-          role="alert"
-          className="fixed top-4 right-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-rose-500/60 bg-rose-950/95 px-4 py-2.5 text-xs text-rose-100 shadow-2xl"
-        >
-          <span className="flex-1">{toastMessage}</span>
-          <button
-            type="button"
-            onClick={() => {
-              clearLobbyError();
-              clearMatchError();
-            }}
-            aria-label="Đóng cảnh báo lỗi"
-            className="text-rose-300 hover:text-white"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <div
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        className="pointer-events-none fixed top-4 right-4 z-50 flex max-w-sm flex-col gap-2"
+      >
+        {toastMessage && (
+          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-rose-500/60 bg-rose-950/95 px-4 py-2.5 text-xs text-rose-100 shadow-2xl">
+            <span className="flex-1">{toastMessage}</span>
+            <button
+              type="button"
+              onClick={() => {
+                clearLobbyError();
+                clearMatchError();
+              }}
+              aria-label="Đóng cảnh báo lỗi"
+              className="flex min-h-8 min-w-8 items-center justify-center rounded text-rose-300 hover:bg-rose-900/60 hover:text-white max-lg:min-h-10 max-lg:min-w-10"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

@@ -7,8 +7,8 @@ import {
   type PlayerScopedMatchState,
   type WarlordId,
 } from "@diplomacy-chess/game-core";
-import { useMemo, useState } from "react";
-import { getActionLabel, getRelicLabel } from "./helpers.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getActionLabel, getPlayerStatusLabel, getRelicLabel } from "./helpers.js";
 
 export interface TacticalSidebarProps {
   readonly mapSnapshot: MapSnapshotV25;
@@ -52,6 +52,42 @@ export function TacticalSidebar({
   onReportFaction,
 }: TacticalSidebarProps) {
   const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [pendingLockAction, setPendingLockAction] = useState<"lock" | "unlock" | null>(null);
+  const lockTimeoutRef = useRef<number | null>(null);
+
+  // Clear pending lock/unlock guard once authoritative lock state changes
+  useEffect(() => {
+    setPendingLockAction(null);
+    if (lockTimeoutRef.current !== null) {
+      window.clearTimeout(lockTimeoutRef.current);
+      lockTimeoutRef.current = null;
+    }
+  }, [matchState.myOrdersLocked, matchState.currentRound]);
+
+  useEffect(() => {
+    return () => {
+      if (lockTimeoutRef.current !== null) {
+        window.clearTimeout(lockTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerLockAction = (action: "lock" | "unlock"): void => {
+    if (pendingLockAction !== null) return;
+    setPendingLockAction(action);
+    if (lockTimeoutRef.current !== null) {
+      window.clearTimeout(lockTimeoutRef.current);
+    }
+    lockTimeoutRef.current = window.setTimeout(() => {
+      setPendingLockAction(null);
+      lockTimeoutRef.current = null;
+    }, 2500);
+    if (action === "lock") {
+      onLockOrders();
+    } else {
+      onUnlockOrders();
+    }
+  };
 
   const provinceNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -116,8 +152,9 @@ export function TacticalSidebar({
                         type="button"
                         disabled={idx === 0}
                         onClick={() => onReorderOrder(idx, idx - 1)}
-                        className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                        title="Tăng ưu tiên (orderIndex)"
+                        className="flex min-h-8 min-w-8 items-center justify-center rounded text-slate-300 hover:bg-slate-800 disabled:opacity-30 max-lg:min-h-10 max-lg:min-w-10"
+                        title="Tăng thứ tự ưu tiên"
+                        aria-label={`Tăng thứ tự ưu tiên lệnh ${idx + 1}`}
                       >
                         ↑
                       </button>
@@ -125,16 +162,18 @@ export function TacticalSidebar({
                         type="button"
                         disabled={idx === draftOrders.length - 1}
                         onClick={() => onReorderOrder(idx, idx + 1)}
-                        className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                        title="Giảm ưu tiên (orderIndex)"
+                        className="flex min-h-8 min-w-8 items-center justify-center rounded text-slate-300 hover:bg-slate-800 disabled:opacity-30 max-lg:min-h-10 max-lg:min-w-10"
+                        title="Giảm thứ tự ưu tiên"
+                        aria-label={`Giảm thứ tự ưu tiên lệnh ${idx + 1}`}
                       >
                         ↓
                       </button>
                       <button
                         type="button"
                         onClick={() => onRemoveOrder(order.unitProvinceId)}
-                        className="rounded px-1.5 py-0.5 text-rose-300 hover:bg-rose-950"
+                        className="flex min-h-8 min-w-8 items-center justify-center rounded text-rose-300 hover:bg-rose-950 max-lg:min-h-10 max-lg:min-w-10"
                         title="Xóa lệnh"
+                        aria-label={`Xóa lệnh ${idx + 1}`}
                       >
                         ✕
                       </button>
@@ -149,18 +188,22 @@ export function TacticalSidebar({
             {matchState.myOrdersLocked ? (
               <button
                 type="button"
-                onClick={onUnlockOrders}
-                className="w-full rounded-lg border border-amber-500/60 bg-slate-800 py-2 font-semibold text-amber-200 hover:bg-slate-700"
+                disabled={pendingLockAction !== null}
+                onClick={() => triggerLockAction("unlock")}
+                className="w-full rounded-lg border border-amber-500/60 bg-slate-800 py-2 font-semibold text-amber-200 hover:bg-slate-700 disabled:opacity-60"
               >
-                Mở khóa lệnh
+                {pendingLockAction === "unlock" ? "Đang mở khóa..." : "Mở khóa lệnh"}
               </button>
             ) : (
               <button
                 type="button"
-                onClick={onLockOrders}
-                className="w-full rounded-lg bg-amber-500 py-2 font-bold text-slate-950 hover:bg-amber-400"
+                disabled={pendingLockAction !== null}
+                onClick={() => triggerLockAction("lock")}
+                className="w-full rounded-lg bg-amber-500 py-2 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
               >
-                Khóa lệnh vòng {matchState.currentRound}
+                {pendingLockAction === "lock"
+                  ? "Đang khóa lệnh..."
+                  : `Khóa lệnh vòng ${matchState.currentRound}`}
               </button>
             )}
 
@@ -272,7 +315,7 @@ export function TacticalSidebar({
             </span>
           </div>
           {matchState.myRelicBag.length === 0 ? (
-            <p className="text-[11px] text-slate-500">Túi đang trống.</p>
+            <p className="text-[11px] text-slate-400">Túi đang trống.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {matchState.myRelicBag.map((relic, idx) => (
@@ -321,8 +364,9 @@ export function TacticalSidebar({
                       <button
                         type="button"
                         onClick={() => onReportFaction(faction.warlordId, faction.displayName)}
-                        className="rounded px-1 text-[10px] text-slate-500 hover:bg-rose-950 hover:text-rose-300"
+                        className="flex min-h-8 min-w-8 items-center justify-center rounded text-[11px] text-slate-400 hover:bg-rose-950 hover:text-rose-300 max-lg:min-h-10 max-lg:min-w-10"
                         title="Báo cáo sứ quân này"
+                        aria-label={`Báo cáo sứ quân ${faction.displayName}`}
                       >
                         ⚑
                       </button>
@@ -330,7 +374,7 @@ export function TacticalSidebar({
                   </div>
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                  <span>{faction.status}</span>
+                  <span>{getPlayerStatusLabel(faction.status)}</span>
                   {faction.consecutiveAfkRounds > 0 && (
                     <span className="rounded bg-rose-950 px-1.5 py-0.2 text-rose-300">
                       AFK {faction.consecutiveAfkRounds}

@@ -45,18 +45,21 @@ export function ReplayBar({
           <button
             type="button"
             disabled={prevRound === null || loading}
+            aria-label="Vòng trước"
+            title="Vòng trước"
             onClick={() => prevRound !== null && onSelectRound(prevRound)}
-            className="rounded-lg border border-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-30"
+            className="flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-30 max-lg:min-h-10 max-lg:min-w-10"
           >
             ←
           </button>
           <select
+            aria-label="Chọn vòng xem lại"
             value={selectedRound ?? ""}
             onChange={(e) => {
               const num = Number(e.target.value);
               if (Number.isInteger(num) && num >= 1) onSelectRound(num);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs text-amber-100 focus:border-amber-500 focus:outline-none"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs text-amber-100 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
           >
             {roundNumbers.map((num) => (
               <option key={num} value={num}>
@@ -67,8 +70,10 @@ export function ReplayBar({
           <button
             type="button"
             disabled={nextRound === null || loading}
+            aria-label="Vòng tiếp theo"
+            title="Vòng tiếp theo"
             onClick={() => nextRound !== null && onSelectRound(nextRound)}
-            className="rounded-lg border border-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-30"
+            className="flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-30 max-lg:min-h-10 max-lg:min-w-10"
           >
             →
           </button>

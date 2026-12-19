@@ -83,7 +83,7 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
 
           <div ref={listRef} className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
             {safeMessages.length === 0 ? (
-              <p className="py-6 text-center text-[10px] text-slate-500">
+              <p className="py-6 text-center text-[10px] text-slate-400">
                 Chưa có tin nhắn khán giả nào.
               </p>
             ) : (
@@ -111,7 +111,7 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
                             senderDisplayName: msg.senderDisplayName,
                           })
                         }
-                        className="shrink-0 text-[10px] text-slate-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
+                        className="shrink-0 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
                         title="Báo cáo tin nhắn"
                         aria-label="Báo cáo tin nhắn"
                       >
@@ -135,7 +135,7 @@ export function SpectatorChatOverlay({ matchState, onReportMessage }: SpectatorC
               onFocus={() => setFocusedTarget(target)}
               onChange={(e) => setDraftText(target, e.target.value)}
               placeholder="Bình luận khán giả..."
-              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             />
             <button
               type="submit"

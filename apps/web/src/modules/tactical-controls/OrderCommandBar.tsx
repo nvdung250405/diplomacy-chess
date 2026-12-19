@@ -49,6 +49,7 @@ export function OrderCommandBar({
       <div className="flex rounded-lg bg-slate-950 p-0.5">
         <button
           type="button"
+          aria-pressed={selectedAction === "ATTACK"}
           onClick={() => onSelectAction("ATTACK")}
           className={`rounded-md px-3 py-1.5 font-semibold transition ${
             selectedAction === "ATTACK"
@@ -60,6 +61,7 @@ export function OrderCommandBar({
         </button>
         <button
           type="button"
+          aria-pressed={selectedAction === "DEFEND"}
           onClick={() => onSelectAction("DEFEND")}
           className={`rounded-md px-3 py-1.5 font-semibold transition ${
             selectedAction === "DEFEND"
@@ -82,13 +84,14 @@ export function OrderCommandBar({
               key={opt.relic}
               type="button"
               disabled={opt.disabled}
+              aria-pressed={active}
               title={opt.reason ?? `Còn ${opt.remainingCount}/${opt.ownedCount}`}
               onClick={() => onSelectRelic(active ? null : opt.relic)}
               className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                 active
                   ? "border-amber-400 bg-amber-500 text-slate-950"
                   : opt.disabled
-                    ? "cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-600 opacity-50"
+                    ? "cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-400 opacity-50"
                     : "border-amber-600/50 bg-slate-800 text-amber-200 hover:bg-slate-700"
               }`}
             >
@@ -104,8 +107,9 @@ export function OrderCommandBar({
       <button
         type="button"
         onClick={onCancel}
-        className="ml-1 rounded-md px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-        title="Hủy chọn"
+        aria-label="Hủy chọn quân"
+        className="ml-1 flex min-h-8 min-w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white max-lg:min-h-10 max-lg:min-w-10"
+        title="Hủy chọn quân"
       >
         ✕
       </button>
