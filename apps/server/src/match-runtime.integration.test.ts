@@ -122,6 +122,7 @@ describe("Match Runtime REST & Socket.IO integration", () => {
     });
     expect(mapRes.statusCode).toBe(200);
     expect(mapRes.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    expect(String(mapRes.headers.vary ?? "")).toContain("Origin");
     const mapSnapshot = MapSnapshotV25Schema.parse(mapRes.json()) as MapSnapshotV25;
 
     // 2. GET /matches/:matchId -> PlayerScopedMatchState with mapMeta, NO mapSnapshot

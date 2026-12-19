@@ -66,6 +66,7 @@ export function registerMatchRoutes(
           authUser.userId,
         );
         reply.header("Cache-Control", MATCH_MAP_CACHE_CONTROL);
+        reply.header("Vary", "Origin");
         return reply.code(200).send(mapSnapshot);
       } catch (error) {
         rethrowAsAppError(error);

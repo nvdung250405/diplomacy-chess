@@ -57,6 +57,7 @@ describe("Maps & Lobby REST integration", () => {
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(String(ok.headers.vary ?? "")).toContain("Origin");
     expect(() => MapSnapshotV25Schema.parse(ok.json())).not.toThrow();
 
     const bad = await app.inject({
