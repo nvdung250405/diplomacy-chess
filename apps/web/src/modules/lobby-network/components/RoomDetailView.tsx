@@ -123,11 +123,14 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
     }
   };
 
-  const commitSeed = (raw: string): void => {
+  const commitSeed = async (raw: string): Promise<void> => {
     clearSeedTimer();
     const nextSeed = resolveSeedUpdate(raw, currentRoom.mapSeed);
     if (nextSeed !== null) {
-      void updateRoomConfig({ seed: nextSeed });
+      const ok = await updateRoomConfig({ seed: nextSeed });
+      if (!ok) {
+        setSeedInput(String(currentRoom.mapSeed));
+      }
     }
   };
 
@@ -136,10 +139,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
     if (resolveSeedUpdate(raw, currentRoom.mapSeed) === null) return;
     seedTimerRef.current = window.setTimeout(() => {
       seedTimerRef.current = null;
-      const nextSeed = resolveSeedUpdate(raw, currentRoom.mapSeed);
-      if (nextSeed !== null) {
-        void updateRoomConfig({ seed: nextSeed });
-      }
+      void commitSeed(raw);
     }, SEED_DEBOUNCE_MS);
   };
 
@@ -171,11 +171,15 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
     void updateRoomConfig({ config });
   };
 
-  const handleRandomSeed = (): void => {
+  const handleRandomSeed = async (): Promise<void> => {
     clearSeedTimer();
+    const previousSeed = currentRoom.mapSeed;
     const nextSeed = Math.floor(100 + Math.random() * 899999);
     setSeedInput(String(nextSeed));
-    void updateRoomConfig({ seed: nextSeed });
+    const ok = await updateRoomConfig({ seed: nextSeed });
+    if (!ok) {
+      setSeedInput(String(previousSeed));
+    }
   };
 
   const handleLeave = async (): Promise<void> => {
@@ -333,11 +337,11 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        commitSeed(seedInput);
+                        void commitSeed(seedInput);
                       }
                     }}
                     onBlur={() => {
-                      commitSeed(seedInput);
+                      void commitSeed(seedInput);
                       if (resolveSeedUpdate(seedInput, currentRoom.mapSeed) === null) {
                         setSeedInput(String(currentRoom.mapSeed));
                       }
@@ -347,7 +351,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   <button
                     type="button"
                     disabled={!isHost}
-                    onClick={handleRandomSeed}
+                    onClick={() => void handleRandomSeed()}
                     aria-label="Tạo ngẫu nhiên mã bản đồ"
                     className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 max-lg:min-h-10 max-lg:min-w-10"
                     title="Tạo ngẫu nhiên mã bản đồ"

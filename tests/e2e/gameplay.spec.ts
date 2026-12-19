@@ -24,8 +24,15 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
 
     // 2. Player A creates a BLITZ room and verifies SVG map preview renders
     await pageA.getByRole("button", { name: /BLITZ/ }).click();
-    await expect(pageA.getByText("Xem trước bản đồ")).toBeVisible();
+    const previewHeading = pageA.getByText(/Xem trước bản đồ • Mã bản đồ #\d+/);
+    await expect(previewHeading).toBeVisible();
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+
+    const initialHeadingText = (await previewHeading.innerText()).trim();
+    await pageA.getByRole("button", { name: "Tạo ngẫu nhiên mã bản đồ" }).click();
+    await expect(previewHeading).not.toHaveText(initialHeadingText);
+    await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+    await expect(pageA.getByRole("alert")).toBeEmpty();
 
     const roomCodeBadge = pageA
       .locator("header")

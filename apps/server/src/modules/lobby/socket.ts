@@ -56,12 +56,12 @@ export function attachLobbySocketGateway(
   app: FastifyInstance,
   authService: AuthService,
   lobbyService: LobbyService,
-  corsOrigin: string,
+  corsOrigin: string | readonly string[],
   options: LobbySocketGatewayOptions = {},
 ): SocketIOServer {
   const io = new SocketIOServer(app.server, {
     cors: {
-      origin: corsOrigin,
+      origin: typeof corsOrigin === "string" ? corsOrigin : [...corsOrigin],
       credentials: true,
     },
   });

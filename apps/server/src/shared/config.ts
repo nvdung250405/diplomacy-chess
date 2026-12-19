@@ -5,7 +5,8 @@ export interface ServerConfig {
   readonly databaseUrl: string | undefined;
   readonly jwtAccessSecret: string;
   readonly jwtRefreshSecret: string;
-  readonly corsOrigin: string;
+  readonly corsOrigin: string | readonly string[];
+  readonly corsOrigins: readonly string[];
   readonly trustProxy: boolean;
   readonly accessTokenTtlSeconds: number;
   readonly refreshTokenTtlSeconds: number;
@@ -48,11 +49,25 @@ function resolveJwtSecret(
   return trimmed;
 }
 
+const DEFAULT_CORS_ORIGINS: readonly string[] = ["http://localhost:5173"];
+
+function parseCorsOrigins(value: string | undefined): readonly string[] {
+  if (!value) return DEFAULT_CORS_ORIGINS;
+  const parsed = value
+    .split(",")
+    .map((entry) => entry.trim().replace(/\/+$/, ""))
+    .filter((entry) => entry.length > 0);
+  return parsed.length > 0 ? parsed : DEFAULT_CORS_ORIGINS;
+}
+
 export function loadServerConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ServerConfig {
   const nodeEnv = env.NODE_ENV?.trim() || "development";
   const isProduction = nodeEnv === "production";
+  const corsOrigins = parseCorsOrigins(env.CORS_ORIGIN);
+  const [singleOrigin] = corsOrigins;
+  const corsOrigin = corsOrigins.length === 1 && singleOrigin !== undefined ? singleOrigin : corsOrigins;
 
   return {
     nodeEnv,
@@ -71,7 +86,8 @@ export function loadServerConfig(
       "JWT_REFRESH_SECRET",
       isProduction,
     ),
-    corsOrigin: env.CORS_ORIGIN?.trim() || "http://localhost:5173",
+    corsOrigin,
+    corsOrigins,
     trustProxy: parseBoolean(env.TRUST_PROXY, true),
     accessTokenTtlSeconds: parsePositiveInt(env.ACCESS_TOKEN_TTL_SECONDS, 15 * 60),
     refreshTokenTtlSeconds: parsePositiveInt(env.REFRESH_TOKEN_TTL_SECONDS, 7 * 24 * 60 * 60),

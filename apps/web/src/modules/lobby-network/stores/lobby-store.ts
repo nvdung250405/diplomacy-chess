@@ -52,7 +52,7 @@ export interface LobbyStoreState {
   createRoom(body: CreateRoomBody): Promise<RoomDetail | null>;
   openRoom(roomCode: string): Promise<RoomDetail | null>;
   joinRoom(roomCode: string): Promise<RoomDetail | null>;
-  updateRoomConfig(body: UpdateRoomConfigBody): Promise<void>;
+  updateRoomConfig(body: UpdateRoomConfigBody): Promise<boolean>;
   leaveRoom(): Promise<void>;
   startMatch(): Promise<string | null>;
   loadPreview(mapSize: MapSize, seed: number): Promise<void>;
@@ -121,7 +121,12 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const room = await apiClient.createRoom(body, generateIdempotencyKey());
-      set({ currentRoom: room, loading: false });
+      const switchingRoom = get().currentRoom?.roomCode !== room.roomCode;
+      set({
+        currentRoom: room,
+        loading: false,
+        ...(switchingRoom ? { previewSnapshot: null, previewKey: null, previewError: null } : {}),
+      });
       gameSocket.joinRoom(room.roomCode);
       void get().loadPreview(room.config.mapSize, room.mapSeed);
       return room;
@@ -139,7 +144,12 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const room = await apiClient.getRoom(roomCode.trim().toUpperCase());
-      set({ currentRoom: room, loading: false });
+      const switchingRoom = get().currentRoom?.roomCode !== room.roomCode;
+      set({
+        currentRoom: room,
+        loading: false,
+        ...(switchingRoom ? { previewSnapshot: null, previewKey: null, previewError: null } : {}),
+      });
       gameSocket.joinRoom(room.roomCode);
       void get().loadPreview(room.config.mapSize, room.mapSeed);
       return room;
@@ -153,7 +163,12 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const room = await apiClient.joinRoom(roomCode.trim().toUpperCase());
-      set({ currentRoom: room, loading: false });
+      const switchingRoom = get().currentRoom?.roomCode !== room.roomCode;
+      set({
+        currentRoom: room,
+        loading: false,
+        ...(switchingRoom ? { previewSnapshot: null, previewKey: null, previewError: null } : {}),
+      });
       gameSocket.joinRoom(room.roomCode);
       void get().loadPreview(room.config.mapSize, room.mapSeed);
       return room;
@@ -165,14 +180,16 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
 
   async updateRoomConfig(body) {
     const room = get().currentRoom;
-    if (!room) return;
+    if (!room) return false;
     set({ error: null });
     try {
       const updated = await apiClient.updateRoomConfig(room.roomCode, body);
       set({ currentRoom: updated });
       void get().loadPreview(updated.config.mapSize, updated.mapSeed);
+      return true;
     } catch (err) {
       set({ error: toMessage(err) });
+      return false;
     }
   },
 
@@ -210,7 +227,6 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
       previewLoading: true,
       previewKey: key,
       previewError: null,
-      previewSnapshot: get().previewKey === key ? get().previewSnapshot : null,
     });
     try {
       const snapshot = await apiClient.previewMap(mapSize, seed);

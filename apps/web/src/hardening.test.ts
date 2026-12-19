@@ -296,10 +296,10 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect(startKey).not.toBe(createKey);
   });
 
-  it("tracks previewError and allows retry on useLobbyStore.loadPreview", async () => {
+  it("tracks previewError, preserves stale snapshot while regenerating, and allows retry", async () => {
     useLobbyStore.setState({
-      previewSnapshot: { seed: 101 } as never,
-      previewKey: "5:101",
+      previewSnapshot: null,
+      previewKey: null,
       previewLoading: false,
       previewError: null,
       error: null,
@@ -308,9 +308,10 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     const previewSpy = vi
       .spyOn(apiClient, "previewMap")
       .mockRejectedValueOnce(new Error("Failed to fetch"))
-      .mockResolvedValueOnce({ seed: 202 } as never);
+      .mockResolvedValueOnce({ seed: 202 } as never)
+      .mockResolvedValueOnce({ seed: 303 } as never);
 
-    // Switching key clears stale snapshot and records previewError on failure
+    // Initial failure records previewError so RoomDetailView renders retry card
     await useLobbyStore.getState().loadPreview(7, 202);
     expect(useLobbyStore.getState().previewSnapshot).toBeNull();
     expect(useLobbyStore.getState().previewLoading).toBe(false);
@@ -321,6 +322,27 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect(previewSpy).toHaveBeenCalledTimes(2);
     expect(useLobbyStore.getState().previewError).toBeNull();
     expect(useLobbyStore.getState().previewSnapshot).toEqual({ seed: 202 });
+
+    // Switching key preserves old snapshot while previewLoading=true (for blur overlay)
+    const pendingSwitch = useLobbyStore.getState().loadPreview(7, 303);
+    expect(useLobbyStore.getState().previewLoading).toBe(true);
+    expect(useLobbyStore.getState().previewSnapshot).toEqual({ seed: 202 });
+    await pendingSwitch;
+    expect(useLobbyStore.getState().previewLoading).toBe(false);
+    expect(useLobbyStore.getState().previewSnapshot).toEqual({ seed: 303 });
+  });
+
+  it("maps fetch TypeError to ApiError(0, ERR_NETWORK) in Vietnamese", async () => {
+    const client = new ApiClient("http://api.test");
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(client.getMapPresets()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 0 &&
+        err.code === "ERR_NETWORK" &&
+        err.message === "Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.",
+    );
   });
 
   it("validates seed updates before committing debounced RoomDetailView changes", () => {

@@ -87,6 +87,48 @@ describe("Backend Engineering Hardening (P0 + P1 + P2)", () => {
       expect(validProd.trustProxy).toBe(true);
     });
 
+    it("normalizes CORS_ORIGIN list and allows PATCH in CORS preflight", async () => {
+      const multi = loadServerConfig({
+        CORS_ORIGIN: "https://a.com/, http://localhost:4173/ , , https://b.vn///",
+      });
+      expect(multi.corsOrigins).toEqual([
+        "https://a.com",
+        "http://localhost:4173",
+        "https://b.vn",
+      ]);
+      expect(multi.corsOrigin).toEqual([
+        "https://a.com",
+        "http://localhost:4173",
+        "https://b.vn",
+      ]);
+
+      const defaulted = loadServerConfig({ CORS_ORIGIN: "   " });
+      expect(defaulted.corsOrigins).toEqual(["http://localhost:5173"]);
+      expect(defaulted.corsOrigin).toBe("http://localhost:5173");
+
+      const app = buildApp({
+        config: {
+          corsOrigins: multi.corsOrigins,
+          corsOrigin: multi.corsOrigin,
+        },
+      });
+      apps.push(app);
+
+      const preflight = await app.inject({
+        method: "OPTIONS",
+        url: "/api/v1/rooms/ABC123/config",
+        headers: {
+          origin: "http://localhost:4173",
+          "access-control-request-method": "PATCH",
+          "access-control-request-headers": "authorization,content-type",
+        },
+      });
+
+      expect(preflight.statusCode).toBe(204);
+      expect(preflight.headers["access-control-allow-origin"]).toBe("http://localhost:4173");
+      expect(String(preflight.headers["access-control-allow-methods"] ?? "")).toContain("PATCH");
+    });
+
     it("returns 200 on GET /ready in in-memory mode", async () => {
       const app = buildApp();
       apps.push(app);

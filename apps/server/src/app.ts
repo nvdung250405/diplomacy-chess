@@ -110,9 +110,31 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   registerErrorHandler(app);
 
+  const resolvedCorsOrigins: readonly string[] =
+    options.config?.corsOrigins !== undefined
+      ? options.config.corsOrigins
+      : options.config?.corsOrigin !== undefined
+        ? Array.isArray(options.config.corsOrigin)
+          ? options.config.corsOrigin
+          : [options.config.corsOrigin]
+        : config.corsOrigins;
+  const [singleCorsOrigin] = resolvedCorsOrigins;
+  const effectiveCorsOrigin: string | string[] =
+    resolvedCorsOrigins.length === 1 && singleCorsOrigin !== undefined
+      ? singleCorsOrigin
+      : [...resolvedCorsOrigins];
+
   app.register(cors, {
-    origin: config.corsOrigin,
+    origin: effectiveCorsOrigin,
     credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"],
+    exposedHeaders: [
+      "X-RateLimit-Limit",
+      "X-RateLimit-Remaining",
+      "X-RateLimit-Reset",
+      "Retry-After",
+    ],
   });
 
   let dbConnection: DatabaseConnection | null = null;
@@ -266,7 +288,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   );
 
   if (options.attachSocket !== false) {
-    const io = attachLobbySocketGateway(app, authService, lobbyService, config.corsOrigin);
+    const io = attachLobbySocketGateway(app, authService, lobbyService, effectiveCorsOrigin);
     attachMatchSocketGateway(io, matchRuntimeService, { logger: app.log });
     attachChatSocketGateway(io, chatService, { logger: app.log });
   }
