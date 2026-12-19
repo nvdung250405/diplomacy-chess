@@ -1,4 +1,4 @@
-import type { CoreGameState, UnitState, WarlordId } from "../contracts/index.js";
+import { compareAscii, type CoreGameState, type UnitState, type WarlordId } from "../contracts/index.js";
 import { bfsGraph, buildMapGraphIndex } from "../map-engine/index.js";
 
 /**
@@ -36,7 +36,7 @@ export function getValidSpawnProvinces(state: CoreGameState, warlordId: WarlordI
     })
     .map((p) => p.id);
 
-  return valid.sort((a, b) => a.localeCompare(b));
+  return valid.sort(compareAscii);
 }
 
 export interface BuildDisbandValidationResult {
@@ -128,7 +128,7 @@ export function computeAutoBuildProvinces(state: CoreGameState, warlordId: Warlo
     const dB = distToEnemy.get(b) ?? Infinity;
     if (dA !== dB) return dA - dB;
 
-    return a.localeCompare(b);
+    return compareAscii(a, b);
   });
 
   return sorted.slice(0, count);
@@ -158,7 +158,7 @@ export function computeAutoDisbandProvinces(state: CoreGameState, warlordId: War
     const dA = distFromOwnCities.get(a) ?? Infinity;
     const dB = distFromOwnCities.get(b) ?? Infinity;
     if (dA !== dB) return dB - dA;
-    return a.localeCompare(b);
+    return compareAscii(a, b);
   });
 
   return sorted.slice(0, Math.min(required, sorted.length));
@@ -178,7 +178,7 @@ export function applyBuildDisband(
     if (c.ownerWarlordId !== null) allWarlords.add(c.ownerWarlordId);
   }
 
-  for (const wl of [...allWarlords].sort((a, b) => a.localeCompare(b))) {
+  for (const wl of [...allWarlords].sort(compareAscii)) {
     if (state.eliminatedWarlords.includes(wl)) continue;
     const delta = getPendingBuildDelta(state, wl);
     if (delta === 0) continue;
@@ -205,7 +205,7 @@ export function applyBuildDisband(
   }
 
   const nextUnits = [...unitByProvince.values()].sort((a, b) =>
-    a.provinceId.localeCompare(b.provinceId),
+    compareAscii(a.provinceId, b.provinceId),
   );
 
   return {

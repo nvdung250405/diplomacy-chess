@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  compareAscii,
   resolveMatchConfig,
   type CoreGameState,
   type MapEdge,
   type MapProvince,
+  type RelicPluginHooks,
   type WarlordId,
 } from "../contracts/index.js";
-import { mulberry32 } from "../map-engine/index.js";
-import { resolveOrders, validatePath } from "../rules-engine/index.js";
+import { generateValidatedMap, mulberry32 } from "../map-engine/index.js";
+import { getValidTargets, resolveOrders, validatePath } from "../rules-engine/index.js";
 import { FullRelicPlugin, NoOpRelicPlugin, createRelicPlugin } from "./index.js";
 
 const A: WarlordId = "DINH_BO_LINH";
@@ -305,5 +307,131 @@ describe("relic-system", () => {
 
     expect(resolution.outcomes.find((o) => o.order.unitProvinceId === "a1")?.status).toBe("SUCCEEDED");
     expect(resolution.outcomes.find((o) => o.order.unitProvinceId === "a2")?.status).toBe("INVALID_FALLBACK");
+  });
+
+  it("matches validatePath brute-force scan 100% for getValidTargets across all relic pairs", () => {
+    const map = generateValidatedMap(5, 101);
+    const pIds = map.provinces.map((p) => p.id);
+    const origin = pIds[0]!;
+    const friendly = pIds[1]!;
+    const enemyA = pIds[2]!;
+    const enemyB = pIds[3]!;
+
+    const state: CoreGameState = {
+      roundNumber: 1,
+      config: resolveMatchConfig("STANDARD"),
+      map: { provinces: map.provinces, edges: map.edges },
+      units: [
+        { provinceId: origin, warlordId: A },
+        { provinceId: friendly, warlordId: A },
+        { provinceId: enemyA, warlordId: B },
+        { provinceId: enemyB, warlordId: B },
+      ],
+      cities: [],
+      dynamicRelicDrops: [],
+      relicBags: { [A]: ["IRON_HORSE", "MAGIC_CROSSBOW", "CO_LOA_SEAL"] },
+      eliminatedWarlords: [],
+      stalemateCounter: 0,
+    };
+
+    // Fallback plugin without getValidTargets forces full-province validatePath scan
+    const bruteForcePlugin: RelicPluginHooks = {
+      name: "full-relic-no-fast-targets",
+      validatePath: (input) => FullRelicPlugin.validatePath(input),
+      computeStrength: (input) => FullRelicPlugin.computeStrength(input),
+      postResolve: (input) => FullRelicPlugin.postResolve(input),
+    };
+
+    const cases = [
+      { actionType: "ATTACK" as const, relic: "IRON_HORSE" as const },
+      { actionType: "DEFEND" as const, relic: "IRON_HORSE" as const },
+      { actionType: "ATTACK" as const, relic: "MAGIC_CROSSBOW" as const },
+      { actionType: "DEFEND" as const, relic: "MAGIC_CROSSBOW" as const },
+      { actionType: "ATTACK" as const, relic: "CO_LOA_SEAL" as const },
+      { actionType: "DEFEND" as const, relic: "CO_LOA_SEAL" as const },
+    ];
+
+    for (const unit of state.units.filter((u) => u.warlordId === A)) {
+      for (const { actionType, relic } of cases) {
+        const fast = getValidTargets(state, A, unit.provinceId, actionType, relic, FullRelicPlugin);
+        const expected = getValidTargets(
+          state,
+          A,
+          unit.provinceId,
+          actionType,
+          relic,
+          bruteForcePlugin,
+        );
+        expect(fast).toEqual(expected);
+        expect(fast).toEqual([...fast].sort(compareAscii));
+      }
+    }
+
+    // Explicit check: unknown target returns OUT_OF_RANGE after pair/ownership checks
+    expect(
+      validatePath(
+        {
+          state,
+          warlordId: A,
+          unitProvinceId: origin,
+          actionType: "ATTACK",
+          targetProvinceId: "non-existent",
+          relic: "IRON_HORSE",
+        },
+        FullRelicPlugin,
+      ).reasonCode,
+    ).toBe("OUT_OF_RANGE");
+    expect(
+      validatePath(
+        {
+          state: { ...state, relicBags: { [A]: [] } },
+          warlordId: A,
+          unitProvinceId: origin,
+          actionType: "ATTACK",
+          targetProvinceId: "non-existent",
+          relic: "IRON_HORSE",
+        },
+        FullRelicPlugin,
+      ).reasonCode,
+    ).toBe("RELIC_NOT_OWNED");
+  });
+
+  it("keeps remainingDrops sorted ascending by provinceId (ASCII) after spawning a new drop", () => {
+    const state: CoreGameState = {
+      roundNumber: 1,
+      config: resolveMatchConfig("STANDARD", {
+        dynamicRelicCadence: "EVERY_ROUND",
+        maxActiveRelicDrops: 3,
+      }),
+      // Unit at p5, existing drop at p9 -> farthest empty plain is p1 (lexicographically before p9!)
+      map: {
+        provinces: [prov("p1"), prov("p2"), prov("p3"), prov("p4"), prov("p5"), prov("p9")],
+        edges: [
+          edge("p1", "p2"),
+          edge("p2", "p3"),
+          edge("p3", "p4"),
+          edge("p4", "p5"),
+          edge("p5", "p9"),
+        ],
+      },
+      units: [{ provinceId: "p5", warlordId: A }],
+      cities: [],
+      dynamicRelicDrops: [{ provinceId: "p9", spawnedRound: 1 }],
+      relicBags: {},
+      eliminatedWarlords: [],
+      stalemateCounter: 0,
+    };
+
+    const res = FullRelicPlugin.postResolve({
+      previousState: state,
+      nextUnits: state.units,
+      nextCities: state.cities,
+      orders: [],
+      outcomes: [],
+      rng: mulberry32(42),
+    });
+
+    expect(res.spawnedDynamicDrops).toEqual([{ provinceId: "p1", spawnedRound: 1 }]);
+    expect(res.dynamicRelicDrops.map((d) => d.provinceId)).toEqual(["p1", "p9"]);
   });
 });

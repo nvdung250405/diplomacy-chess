@@ -1,4 +1,5 @@
 import {
+  compareAscii,
   isAfkAutoSurrenderEffective,
   type CityOwnershipChange,
   type CoreGameState,
@@ -84,7 +85,7 @@ export function applyAfkSurrender(state: CoreGameState, warlordId: WarlordId): C
     ...state,
     units: nextUnits,
     cities: nextCities,
-    eliminatedWarlords: [...eliminated].sort((a, b) => a.localeCompare(b)),
+    eliminatedWarlords: [...eliminated].sort(compareAscii),
     stalemateCounter: state.stalemateCounter,
   };
 }

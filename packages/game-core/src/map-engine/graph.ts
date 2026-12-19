@@ -112,13 +112,25 @@ export function getCapitalThreatZone(graph: GraphLike, capId: string): Set<strin
   return zone;
 }
 
+const mapGraphIndexCache = new WeakMap<
+  readonly MapProvince[],
+  WeakMap<readonly MapEdge[], MapGraphIndex>
+>();
+
 /**
- * Builds fast adjacency and edge lookup indexes from a MapSnapshotV25.
- * Shared with `rules-engine` in Milestone 1B.
+ * Builds (and caches by `(snapshot.provinces, snapshot.edges)` reference pair)
+ * fast adjacency and edge lookup indexes from a MapSnapshotV25.
+ * Callers must NOT mutate the returned `landAdj`, `anyAdj`, `edgeMap`, or `provinceById`.
  */
 export function buildMapGraphIndex(
   snapshot: Pick<MapSnapshotV25, "provinces" | "edges">,
 ): MapGraphIndex {
+  let byEdges = mapGraphIndexCache.get(snapshot.provinces);
+  if (byEdges) {
+    const cached = byEdges.get(snapshot.edges);
+    if (cached) return cached;
+  }
+
   const edgeMap = new Map<string, MapEdge>();
   const landAdj = new Map<string, Set<string>>();
   const anyAdj = new Map<string, Set<string>>();
@@ -140,5 +152,11 @@ export function buildMapGraphIndex(
     }
   }
 
-  return { edgeMap, landAdj, anyAdj, provinceById };
+  const index: MapGraphIndex = { edgeMap, landAdj, anyAdj, provinceById };
+  if (!byEdges) {
+    byEdges = new WeakMap();
+    mapGraphIndexCache.set(snapshot.provinces, byEdges);
+  }
+  byEdges.set(snapshot.edges, index);
+  return index;
 }

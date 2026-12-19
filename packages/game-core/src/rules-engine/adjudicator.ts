@@ -1,18 +1,20 @@
-import type {
-  CityOwnershipChange,
-  CityOwnershipState,
-  CoreGameState,
-  MapProvince,
-  Order,
-  OrderResolutionOutcome,
-  OrderResolutionStatus,
-  RelicPluginHooks,
-  RelicType,
-  RoundResolution,
-  UnitState,
-  WarlordId,
+import {
+  compareAscii,
+  type CityOwnershipChange,
+  type CityOwnershipState,
+  type CoreGameState,
+  type MapProvince,
+  type Order,
+  type OrderResolutionOutcome,
+  type OrderResolutionStatus,
+  type RelicPluginHooks,
+  type RelicType,
+  type RoundResolution,
+  type UnitState,
+  type WarlordId,
 } from "../contracts/index.js";
 import { buildMapGraphIndex, pairKey } from "../map-engine/index.js";
+import { updateStalemateCounter } from "../match-lifecycle/index.js";
 import { computeDefenseStrength, isCapitalIntrinsicActive } from "./compute-strength.js";
 import { validatePath } from "./validate-path.js";
 
@@ -109,7 +111,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
 
   const startUnitsSorted = [...state.units]
     .filter((u) => !eliminatedSet.has(u.warlordId))
-    .sort((a, b) => a.provinceId.localeCompare(b.provinceId));
+    .sort((a, b) => compareAscii(a.provinceId, b.provinceId));
 
   const startUnitOwner = new Map<string, WarlordId>(
     startUnitsSorted.map((u) => [u.provinceId, u.warlordId]),
@@ -123,12 +125,12 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   // STEP 1: VALIDATION & RELIC BAG QUOTA ENFORCEMENT
   // =========================================================================
   const submittedSorted = [...orders].sort((a, b) => {
-    if (a.warlordId !== b.warlordId) return a.warlordId.localeCompare(b.warlordId);
+    if (a.warlordId !== b.warlordId) return compareAscii(a.warlordId, b.warlordId);
     if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
     if (a.unitProvinceId !== b.unitProvinceId) {
-      return a.unitProvinceId.localeCompare(b.unitProvinceId);
+      return compareAscii(a.unitProvinceId, b.unitProvinceId);
     }
-    return a.targetProvinceId.localeCompare(b.targetProvinceId);
+    return compareAscii(a.targetProvinceId, b.targetProvinceId);
   });
 
   // Deduplicate: at most 1 order per unit origin (smallest orderIndex wins)
@@ -174,9 +176,9 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   const validRelicOrdersSorted = [...chosenRawByOrigin.entries()]
     .filter(([origin, ord]) => ord.relic !== null && pathValidByOrigin.get(origin) === true)
     .sort(([, a], [, b]) => {
-      if (a.warlordId !== b.warlordId) return a.warlordId.localeCompare(b.warlordId);
+      if (a.warlordId !== b.warlordId) return compareAscii(a.warlordId, b.warlordId);
       if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
-      return a.unitProvinceId.localeCompare(b.unitProvinceId);
+      return compareAscii(a.unitProvinceId, b.unitProvinceId);
     });
 
   for (const [origin, ord] of validRelicOrdersSorted) {
@@ -239,7 +241,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   }
 
   const allNormOrders = [...normByOrigin.values()].sort((a, b) =>
-    a.origin.localeCompare(b.origin),
+    compareAscii(a.origin, b.origin),
   );
 
   // =========================================================================
@@ -254,7 +256,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
       if (!atk.isOffensiveAttack) continue;
       if (atk.warlordId === norm.warlordId) continue;
       if (atk.effectiveOrder.targetProvinceId === norm.origin) {
-        if (earliestAttacker === null || atk.origin.localeCompare(earliestAttacker) < 0) {
+        if (earliestAttacker === null || compareAscii(atk.origin, earliestAttacker) < 0) {
           earliestAttacker = atk.origin;
         }
       }
@@ -296,7 +298,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     if (normA.kind !== "MELEE" || !normA.isOffensiveAttack) continue;
     const pA = normA.origin;
     const pB = normA.effectiveOrder.targetProvinceId;
-    if (pA.localeCompare(pB) >= 0) continue; // check each unordered pair once
+    if (compareAscii(pA, pB) >= 0) continue; // check each unordered pair once
 
     const normB = normByOrigin.get(pB);
     if (!normB || normB.kind !== "MELEE" || !normB.isOffensiveAttack) continue;
@@ -347,7 +349,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     }
   }
 
-  const allProvinceIds = state.map.provinces.map((p) => p.id).sort((a, b) => a.localeCompare(b));
+  const allProvinceIds = state.map.provinces.map((p) => p.id).sort(compareAscii);
 
   const maxIterations = allUnitsCountBound(startUnitsSorted.length, allProvinceIds.length);
   let finalSelectedMoving = new Set<string>();
@@ -374,7 +376,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
         if (a.effectiveOrder.orderIndex !== b.effectiveOrder.orderIndex) {
           return a.effectiveOrder.orderIndex - b.effectiveOrder.orderIndex;
         }
-        return a.origin.localeCompare(b.origin);
+        return compareAscii(a.origin, b.origin);
       });
       const chosen = list[0];
       if (!chosen) continue;
@@ -577,8 +579,8 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   }
 
   // Sort units deterministically
-  nextUnits.sort((a, b) => a.provinceId.localeCompare(b.provinceId));
-  destroyedUnits.sort((a, b) => a.provinceId.localeCompare(b.provinceId));
+  nextUnits.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
+  destroyedUnits.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
 
   // Update city ownership (ONLY changes when a surviving unit stands on the city; empty cities keep previous owner)
   const nextUnitOwnerByProvince = new Map<string, WarlordId>(
@@ -602,7 +604,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     return { ...city };
   });
 
-  cityOwnershipChanges.sort((a, b) => a.provinceId.localeCompare(b.provinceId));
+  cityOwnershipChanges.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
 
   // Eliminate factions with 0 cities immediately (remove all their remaining units)
   const cityCountByWarlord = new Map<WarlordId, number>();
@@ -629,7 +631,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
       newlyEliminated.push(wl);
     }
   }
-  newlyEliminated.sort((a, b) => a.localeCompare(b));
+  newlyEliminated.sort(compareAscii);
 
   const survivingUnitsAfterElim = nextUnits.filter((u) => !eliminatedSet.has(u.warlordId));
 
@@ -651,8 +653,10 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   });
 
   // Update stalemate counter: reset to 0 ONLY if at least 1 city was captured by a live warlord (newOwner !== null)
-  const hasRealCapture = cityOwnershipChanges.some((ch) => ch.newOwner !== null);
-  const stalemateCounterAfter = hasRealCapture ? 0 : state.stalemateCounter + 1;
+  const stalemateCounterAfter = updateStalemateCounter(
+    state.stalemateCounter,
+    cityOwnershipChanges,
+  );
 
   const nextState: CoreGameState = {
     ...state,
@@ -660,7 +664,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     cities: relicResult.cities,
     dynamicRelicDrops: relicResult.dynamicRelicDrops,
     relicBags: relicResult.relicBags,
-    eliminatedWarlords: [...eliminatedSet].sort((a, b) => a.localeCompare(b)),
+    eliminatedWarlords: [...eliminatedSet].sort(compareAscii),
     stalemateCounter: stalemateCounterAfter,
   };
 
