@@ -1,16 +1,19 @@
 import { WARLORD_MAP, type PlayerScopedMatchState } from "@diplomacy-chess/game-core";
 import { useEffect, useState } from "react";
+import type { ConnectionStatus } from "../lobby-network/socket-client.js";
 import { formatCountdown, getPhaseLabel } from "./helpers.js";
 
 export interface MatchHeaderBarProps {
   readonly matchState: PlayerScopedMatchState;
   readonly clockOffsetMs: number;
+  readonly connectionStatus?: ConnectionStatus;
   readonly onBackToLobby: () => void;
 }
 
 export function MatchHeaderBar({
   matchState,
   clockOffsetMs,
+  connectionStatus = "connected",
   onBackToLobby,
 }: MatchHeaderBarProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -46,6 +49,19 @@ export function MatchHeaderBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
+        {connectionStatus !== "connected" && (
+          <div
+            role="status"
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+              connectionStatus === "reconnecting"
+                ? "border-amber-500/70 bg-amber-950/60 text-amber-200"
+                : "border-rose-500/70 bg-rose-950/60 text-rose-200"
+            }`}
+          >
+            {connectionStatus === "reconnecting" ? "Đang kết nối lại..." : "Mất kết nối máy chủ"}
+          </div>
+        )}
+
         {/* Timer synced via UTC phaseEndsAt + clockOffsetMs */}
         <div
           className={`rounded-lg border px-3 py-1 font-mono text-sm font-bold ${

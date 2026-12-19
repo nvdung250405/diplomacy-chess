@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { apiClient, ApiError } from "../api-client.js";
-import { gameSocket } from "../socket-client.js";
+import { gameSocket, type ConnectionStatus } from "../socket-client.js";
 import type { AuthResponse, UserProfile } from "../types.js";
 
 const STORAGE_KEY = "daiviet_diplomacy_auth_v1";
@@ -48,6 +48,7 @@ export interface AuthStoreState {
   user: UserProfile | null;
   accessToken: string | null;
   refreshToken: string | null;
+  connectionStatus: ConnectionStatus;
   hydrated: boolean;
   loading: boolean;
   error: string | null;
@@ -89,6 +90,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   user: null,
   accessToken: null,
   refreshToken: null,
+  connectionStatus: gameSocket.getConnectionStatus(),
   hydrated: false,
   loading: false,
   error: null,
@@ -217,7 +219,9 @@ apiClient.setTokenProvider({
       refreshToken: auth.refreshToken,
       user: auth.user,
     });
-    gameSocket.connect(auth.accessToken);
+    if (!gameSocket.isRefreshingAuth()) {
+      gameSocket.connect(auth.accessToken);
+    }
   },
   onAuthExpired: () => {
     writeStorage(null);
@@ -228,4 +232,20 @@ apiClient.setTokenProvider({
       refreshToken: null,
     });
   },
+});
+
+gameSocket.setAuthHandlers({
+  onRefreshToken: () => apiClient.refreshAccessToken(),
+  onAuthExpired: () => {
+    writeStorage(null);
+    useAuthStore.setState({
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+    });
+  },
+});
+
+gameSocket.onStatusChange((connectionStatus) => {
+  useAuthStore.setState({ connectionStatus });
 });

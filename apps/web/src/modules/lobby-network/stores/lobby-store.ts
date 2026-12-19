@@ -15,6 +15,17 @@ import type {
   UpdateRoomConfigBody,
 } from "../types.js";
 
+export function generateIdempotencyKey(): string {
+  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 function toMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
@@ -107,7 +118,7 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
   async createRoom(body) {
     set({ loading: true, error: null });
     try {
-      const room = await apiClient.createRoom(body);
+      const room = await apiClient.createRoom(body, generateIdempotencyKey());
       set({ currentRoom: room, loading: false });
       gameSocket.joinRoom(room.roomCode);
       void get().loadPreview(room.config.mapSize, room.mapSeed);
@@ -181,7 +192,7 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
     if (!room) return null;
     set({ loading: true, error: null });
     try {
-      const started = await apiClient.startMatch(room.roomCode);
+      const started = await apiClient.startMatch(room.roomCode, generateIdempotencyKey());
       set({ loading: false, startedMatchId: started.matchId });
       return started.matchId;
     } catch (err) {

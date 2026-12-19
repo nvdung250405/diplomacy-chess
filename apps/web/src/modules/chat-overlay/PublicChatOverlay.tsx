@@ -1,5 +1,6 @@
 import { WARLORD_MAP, type PlayerScopedMatchState, type WarlordId } from "@diplomacy-chess/game-core";
 import { useEffect, useRef, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { draftKeyForTarget, useChatStore } from "./chat-store.js";
 import { clampOverlayPosition } from "./helpers.js";
 
@@ -21,10 +22,7 @@ const BOX_HEIGHT = 250;
 
 export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOverlayProps) {
   const {
-    channels,
-    messagesByChannel,
-    unreadByChannel,
-    draftsByKey,
+    publicChannel,
     tftPosition,
     publicExpanded,
     setPublicExpanded,
@@ -32,9 +30,34 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
     setDraftText,
     setFocusedTarget,
     sendMessageForTarget,
-  } = useChatStore();
+  } = useChatStore(
+    useShallow((s) => ({
+      publicChannel: s.channels.find((c) => c.channelType === "PUBLIC"),
+      tftPosition: s.tftPosition,
+      publicExpanded: s.publicExpanded,
+      setPublicExpanded: s.setPublicExpanded,
+      setTftPosition: s.setTftPosition,
+      setDraftText: s.setDraftText,
+      setFocusedTarget: s.setFocusedTarget,
+      sendMessageForTarget: s.sendMessageForTarget,
+    })),
+  );
+  const publicChannelId = publicChannel?.channelId;
+  const messages = useChatStore((s) =>
+    publicChannelId ? s.messagesByChannel[publicChannelId] : undefined,
+  );
+  const unread = useChatStore((s) =>
+    publicChannelId ? (s.unreadByChannel[publicChannelId] ?? 0) : 0,
+  );
+  const draft = useChatStore(
+    (s) => s.draftsByKey[draftKeyForTarget({ type: "PUBLIC" })],
+  ) ?? {
+    text: "",
+    mentionedIds: [],
+  };
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
     startX: number;
     startY: number;
@@ -46,13 +69,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
     matchState.config.publicChatEnabled &&
     (matchState.viewerRole === "PLAYER" || matchState.config.spectatorChatWithAlive);
 
-  const publicChannel = channels.find((c) => c.channelType === "PUBLIC");
-  const messages = publicChannel ? (messagesByChannel[publicChannel.channelId] ?? []) : [];
-  const unread = publicChannel ? (unreadByChannel[publicChannel.channelId] ?? 0) : 0;
-  const draft = draftsByKey[draftKeyForTarget({ type: "PUBLIC" })] ?? {
-    text: "",
-    mentionedIds: [],
-  };
+  const safeMessages = messages ?? [];
 
   // Focus input whenever expanded
   useEffect(() => {
@@ -60,6 +77,13 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
       inputRef.current?.focus();
     }
   }, [publicExpanded]);
+
+  // Auto-scroll to bottom when expanded and new messages arrive
+  useEffect(() => {
+    if (publicExpanded && listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [publicExpanded, safeMessages.length]);
 
   // Global keyboard shortcuts: Enter to open TFT chat, Esc to collapse
   useEffect(() => {
@@ -130,7 +154,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
     sendMessageForTarget({ type: "PUBLIC" });
   };
 
-  const visibleMessages = publicExpanded ? messages.slice(-40) : messages.slice(-4);
+  const visibleMessages = publicExpanded ? safeMessages.slice(-40) : safeMessages.slice(-4);
 
   return (
     <div
@@ -174,6 +198,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
       {/* Messages area: pointer-events none when collapsed so map clicks pass through */}
       {visibleMessages.length > 0 && (
         <div
+          ref={listRef}
           className={`flex flex-col gap-1 overflow-y-auto px-2 py-1.5 text-[11px] ${
             publicExpanded
               ? "pointer-events-auto max-h-40 border-x border-amber-500/40 bg-slate-950/80 backdrop-blur-md"
@@ -209,6 +234,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
                       }
                       className="shrink-0 text-[10px] text-slate-500 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
                       title="Báo cáo tin nhắn"
+                      aria-label="Báo cáo tin nhắn"
                     >
                       ⚑
                     </button>

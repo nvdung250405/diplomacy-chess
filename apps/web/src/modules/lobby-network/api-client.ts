@@ -54,6 +54,7 @@ export interface TokenProvider {
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 function readApiBaseUrl(): string {
   const raw =
@@ -63,14 +64,20 @@ function readApiBaseUrl(): string {
   return (raw?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
 }
 
+export interface ApiClientOptions {
+  readonly timeoutMs?: number;
+}
+
 export class ApiClient {
   private readonly baseUrl: string;
+  private readonly defaultTimeoutMs: number;
   private tokenProvider: TokenProvider | null = null;
   private refreshPromise: Promise<string | null> | null = null;
   private readonly matchMapCache = new Map<string, MapSnapshotV25>();
 
-  constructor(baseUrl: string = readApiBaseUrl()) {
+  constructor(baseUrl: string = readApiBaseUrl(), options: ApiClientOptions = {}) {
     this.baseUrl = baseUrl;
+    this.defaultTimeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
 
   public setTokenProvider(provider: TokenProvider): void {
@@ -85,6 +92,10 @@ export class ApiClient {
     }
   }
 
+  public refreshAccessToken(): Promise<string | null> {
+    return this.runRefreshOnce();
+  }
+
   private async runRefreshOnce(): Promise<string | null> {
     if (!this.tokenProvider) return null;
     const refreshToken = this.tokenProvider.getRefreshToken();
@@ -95,11 +106,14 @@ export class ApiClient {
     }
 
     this.refreshPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = globalThis.setTimeout(() => controller.abort(), this.defaultTimeoutMs);
       try {
         const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refreshToken }),
+          signal: controller.signal,
         });
         if (!res.ok) {
           this.tokenProvider?.onAuthExpired();
@@ -111,6 +125,7 @@ export class ApiClient {
       } catch {
         return null;
       } finally {
+        globalThis.clearTimeout(timeoutId);
         this.refreshPromise = null;
       }
     })();
@@ -126,6 +141,8 @@ export class ApiClient {
       auth?: boolean;
       headers?: Readonly<Record<string, string>>;
       retried?: boolean;
+      signal?: AbortSignal;
+      timeoutMs?: number;
     } = {},
   ): Promise<T> {
     const method = options.method ?? "GET";
@@ -142,11 +159,48 @@ export class ApiClient {
       }
     }
 
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+    const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onExternalAbort = (): void => {
+      controller.abort(options.signal?.reason);
+    };
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        controller.abort(options.signal.reason);
+      } else {
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+
+    const timeoutId = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new ApiError(
+          408,
+          "ERR_TIMEOUT",
+          "Yêu cầu quá thời gian phản hồi. Vui lòng thử lại.",
+        );
+      }
+      throw error;
+    } finally {
+      globalThis.clearTimeout(timeoutId);
+      options.signal?.removeEventListener("abort", onExternalAbort);
+    }
 
     if (res.status === 401 && options.auth !== false && !options.retried) {
       const newToken = await this.runRefreshOnce();
@@ -273,8 +327,8 @@ export class ApiClient {
     });
   }
 
-  public getRoom(roomCode: string): Promise<RoomDetail> {
-    return this.request<RoomDetail>(`/api/v1/rooms/${encodeURIComponent(roomCode)}`);
+  public getRoom(roomCode: string, signal?: AbortSignal): Promise<RoomDetail> {
+    return this.request<RoomDetail>(`/api/v1/rooms/${encodeURIComponent(roomCode)}`, { signal });
   }
 
   public updateRoomConfig(roomCode: string, body: UpdateRoomConfigBody): Promise<RoomDetail> {
@@ -320,22 +374,32 @@ export class ApiClient {
   }
 
   // --- Replay & Match History ---
-  public listMatchRounds(matchId: string): Promise<RoundSummaryListResponse> {
+  public listMatchRounds(
+    matchId: string,
+    signal?: AbortSignal,
+  ): Promise<RoundSummaryListResponse> {
     return this.request<RoundSummaryListResponse>(
       `/api/v1/matches/${encodeURIComponent(matchId)}/rounds`,
+      { signal },
     );
   }
 
-  public async getMatchRoundDetail(matchId: string, roundNumber: number): Promise<RoundResolution> {
+  public async getMatchRoundDetail(
+    matchId: string,
+    roundNumber: number,
+    signal?: AbortSignal,
+  ): Promise<RoundResolution> {
     const raw = await this.request<unknown>(
       `/api/v1/matches/${encodeURIComponent(matchId)}/rounds/${encodeURIComponent(String(roundNumber))}`,
+      { signal },
     );
     return RoundResolutionSchema.parse(raw);
   }
 
-  public getMatchReplay(matchId: string): Promise<FullMatchReplay> {
+  public getMatchReplay(matchId: string, signal?: AbortSignal): Promise<FullMatchReplay> {
     return this.request<FullMatchReplay>(
       `/api/v1/matches/${encodeURIComponent(matchId)}/replay`,
+      { signal },
     );
   }
 

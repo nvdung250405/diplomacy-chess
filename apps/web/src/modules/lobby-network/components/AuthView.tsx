@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useAuthStore } from "../stores/auth-store.js";
 
 export function AuthView() {
@@ -167,6 +167,21 @@ export function UpgradeGuestModal({ open, onClose }: UpgradeGuestModalProps) {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const titleId = useId();
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    emailInputRef.current?.focus();
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -178,13 +193,19 @@ export function UpgradeGuestModal({ open, onClose }: UpgradeGuestModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
       <div className="w-full max-w-sm rounded-2xl border border-amber-700/50 bg-slate-900 p-5 shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-bold text-amber-200">Nâng cấp tài khoản</h2>
+          <h2 id={titleId} className="text-base font-bold text-amber-200">Nâng cấp tài khoản</h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại nâng cấp tài khoản"
             className="rounded px-2 py-0.5 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             ✕
@@ -195,6 +216,7 @@ export function UpgradeGuestModal({ open, onClose }: UpgradeGuestModalProps) {
         </p>
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
+            ref={emailInputRef}
             type="email"
             required
             value={email}

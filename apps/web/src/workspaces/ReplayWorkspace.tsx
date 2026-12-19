@@ -1,0 +1,154 @@
+import { WARLORD_MAP } from "@diplomacy-chess/game-core";
+import { useEffect, useState } from "react";
+import { MapBoardSvg } from "../modules/board-renderer/index.js";
+import { apiClient, type FullMatchReplay } from "../modules/lobby-network/index.js";
+import { ReplayBar, getFinishReasonLabel } from "../modules/tactical-controls/index.js";
+
+export interface ReplayWorkspaceProps {
+  readonly matchId: string;
+  readonly onBackToLobby: () => void;
+}
+
+export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorkspaceProps) {
+  const [replay, setReplay] = useState<FullMatchReplay | null>(null);
+  const [selectedRound, setSelectedRound] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true);
+    setError(null);
+    apiClient
+      .getMatchReplay(matchId, controller.signal)
+      .then((data) => {
+        if (!active) return;
+        setReplay(data);
+        const firstRound = data.rounds[0]?.roundNumber ?? null;
+        setSelectedRound(firstRound);
+      })
+      .catch((err: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Không tải được dữ liệu Full Replay.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [matchId]);
+
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
+        Đang tải Full Replay...
+      </div>
+    );
+  }
+
+  if (error || !replay) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center text-slate-200">
+        <div className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-5 py-3 text-sm text-rose-200">
+          {error ?? "Không tìm thấy Replay."}
+        </div>
+        <button
+          type="button"
+          onClick={onBackToLobby}
+          className="rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-slate-950 hover:bg-amber-400"
+        >
+          Quay về Sảnh chờ
+        </button>
+      </div>
+    );
+  }
+
+  const roundNumbers = replay.rounds.map((r) => r.roundNumber).sort((a, b) => a - b);
+  const activeResolution =
+    replay.rounds.find((r) => r.roundNumber === selectedRound) ?? replay.rounds[0] ?? null;
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-900/40 bg-slate-900/95 px-4 py-2.5 text-xs">
+        <div className="flex items-center gap-3">
+          <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 uppercase">
+            Full Replay
+          </span>
+          <span className="font-bold text-amber-50">{getFinishReasonLabel(replay.finishReason)}</span>
+          <span className="text-[11px] text-slate-400">
+            Bản đồ {replay.config.mapSize} người • Mã bản đồ #{replay.mapSeed}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onBackToLobby}
+          className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:bg-slate-800"
+        >
+          Quay về Sảnh chờ
+        </button>
+      </header>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+        <div className="relative min-h-[420px] p-3 lg:col-span-9">
+          <MapBoardSvg
+            mapSnapshot={replay.mapSnapshot}
+            mode="preview"
+            lastRoundResolution={activeResolution}
+            showLastRoundOverlay={activeResolution !== null}
+          />
+          <ReplayBar
+            roundNumbers={roundNumbers}
+            selectedRound={selectedRound}
+            resolution={activeResolution}
+            isFullReplay={true}
+            onSelectRound={setSelectedRound}
+            onClose={onBackToLobby}
+          />
+        </div>
+
+        <aside className="flex flex-col gap-3 overflow-y-auto border-l border-amber-900/40 bg-slate-900/95 p-4 text-xs lg:col-span-3">
+          <section className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+            <h2 className="mb-2 font-bold text-amber-200">Phe chiến thắng</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {replay.winnerWarlordIds.map((id) => (
+                <span
+                  key={id}
+                  className="rounded-full border border-amber-400 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-200"
+                >
+                  🏆 {WARLORD_MAP[id].name}
+                </span>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+            <h2 className="mb-2 font-bold text-amber-100">Danh tính thật đã mở</h2>
+            <div className="space-y-1.5">
+              {replay.revealedIdentities.map((item) => {
+                const wl = WARLORD_MAP[item.warlordId];
+                return (
+                  <div
+                    key={item.warlordId}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: wl.color }}
+                      />
+                      <span className="truncate font-semibold text-slate-100">{wl.name}</span>
+                    </div>
+                    <span className="truncate text-[11px] text-amber-300">{item.username}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

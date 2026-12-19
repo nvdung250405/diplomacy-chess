@@ -17,8 +17,8 @@ import {
   type UnitState,
   type WarlordId,
 } from "@diplomacy-chess/game-core";
-import { useMemo, useRef, useState, type MouseEvent, type WheelEvent } from "react";
-import { buildBoardGeometry, computeArrowPath } from "./geometry.js";
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
 
 export interface MapBoardSvgProps {
   readonly mapSnapshot: MapSnapshotV25;
@@ -71,6 +71,96 @@ interface RenderableArrow {
   readonly status?: string;
 }
 
+const TerrainLayer = memo(function TerrainLayer({ geometry }: { readonly geometry: BoardGeometry }) {
+  return (
+    <g id="layer-terrain">
+      <rect x={0} y={0} width={geometry.viewW} height={geometry.viewH} fill="#4b7a8a" />
+      {geometry.ripples.map((rp) => (
+        <path
+          key={rp.key}
+          d={`M ${rp.cx - 5} ${rp.cy} Q ${rp.cx} ${rp.cy - 2.2} ${rp.cx + 5} ${rp.cy}`}
+          fill="none"
+          stroke="#8eb8c7"
+          strokeWidth={0.95}
+          strokeLinecap="round"
+          opacity={rp.isRiver ? 0.5 : 0.28}
+        />
+      ))}
+      <path
+        d={geometry.landmassPath}
+        fill="#284650"
+        stroke="#284650"
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+      />
+      <path
+        d={geometry.landmassPath}
+        fill="#f5ebd6"
+        stroke="#5c4732"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+      {geometry.mountains.map((mt) => {
+        const cs = geometry.cellSize;
+        const cx = mt.x + cs / 2;
+        const cy = mt.y + cs / 2 + 2.5;
+        const s = cs * 0.42;
+        return (
+          <g key={mt.key} pointerEvents="none">
+            <rect x={mt.x - 0.5} y={mt.y - 0.5} width={cs + 1} height={cs + 1} fill="#dfd1b4" />
+            <path
+              d={`M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4} Z`}
+              fill="#b8a381"
+              opacity={0.7}
+            />
+            <path
+              d={`M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} M ${cx + s * 0.1} ${cy - s * 0.3} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4}`}
+              fill="none"
+              stroke="#5c4a35"
+              strokeWidth={1.1}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      })}
+      {geometry.bridges.map((br) => {
+        const cs = geometry.cellSize;
+        const x = geometry.pad + br.col * cs;
+        const y = geometry.pad + br.row * cs;
+        const cx = x + cs / 2;
+        const cy = y + cs / 2;
+        const bw = Math.max(8, cs * 0.44);
+        const over = 4;
+        if (br.orient === "horizontal") {
+          const bx = x - over;
+          const by = cy - bw / 2;
+          const len = cs + over * 2;
+          return (
+            <g key={br.key} pointerEvents="none">
+              <rect x={bx + 1.5} y={by + 2} width={len - 1} height={bw} rx={2} fill="#1b2e36" opacity={0.4} />
+              <rect x={bx} y={by} width={len} height={bw} rx={2} fill="#b08452" stroke="#2c241b" strokeWidth={1} />
+              <rect x={bx} y={by - 0.8} width={len} height={2} fill="#5e4021" />
+              <rect x={bx} y={by + bw - 1.2} width={len} height={2} fill="#5e4021" />
+            </g>
+          );
+        }
+        const bx = cx - bw / 2;
+        const by = y - over;
+        const len = cs + over * 2;
+        return (
+          <g key={br.key} pointerEvents="none">
+            <rect x={bx + 2} y={by + 1.5} width={bw} height={len - 1} rx={2} fill="#1b2e36" opacity={0.4} />
+            <rect x={bx} y={by} width={bw} height={len} rx={2} fill="#b08452" stroke="#2c241b" strokeWidth={1} />
+            <rect x={bx - 0.8} y={by} width={2} height={len} fill="#5e4021" />
+            <rect x={bx + bw - 1.2} y={by} width={2} height={len} fill="#5e4021" />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
 export function MapBoardSvg({
   mapSnapshot,
   mode = "match",
@@ -94,14 +184,38 @@ export function MapBoardSvg({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredProvId, setHoveredProvId] = useState<string | null>(null);
-  const dragRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; originX: number; originY: number }>({
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  }>({
     active: false,
     moved: false,
+    pointerId: null,
     startX: 0,
     startY: 0,
     originX: 0,
     originY: 0,
   });
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (ev: globalThis.WheelEvent): void => {
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      setZoom((prev) => Math.max(0.6, Math.min(3.0, Number((prev * factor).toFixed(3)))));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, []);
 
   // Memoize static SVG contour geometry keyed by (preset, seed)
   const geometry = useMemo(
@@ -279,17 +393,12 @@ export function MapBoardSvg({
     return map;
   }, [mode, showLastRoundOverlay, draftOrders]);
 
-  const handleWheel = (ev: WheelEvent<SVGSVGElement>): void => {
-    ev.preventDefault();
-    const factor = ev.deltaY < 0 ? 1.12 : 0.89;
-    setZoom((prev) => Math.max(0.6, Math.min(3.0, Number((prev * factor).toFixed(3)))));
-  };
-
-  const handleMouseDown = (ev: MouseEvent<SVGSVGElement>): void => {
-    if (ev.button !== 0) return;
+  const handlePointerDown = (ev: ReactPointerEvent<SVGSVGElement>): void => {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
     dragRef.current = {
       active: true,
       moved: false,
+      pointerId: ev.pointerId,
       startX: ev.clientX,
       startY: ev.clientY,
       originX: pan.x,
@@ -297,20 +406,31 @@ export function MapBoardSvg({
     };
   };
 
-  const handleMouseMove = (ev: MouseEvent<SVGSVGElement>): void => {
-    if (!dragRef.current.active) return;
+  const handlePointerMove = (ev: ReactPointerEvent<SVGSVGElement>): void => {
+    if (!dragRef.current.active || dragRef.current.pointerId !== ev.pointerId) return;
     const dx = ev.clientX - dragRef.current.startX;
     const dy = ev.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 4) {
+    if (!dragRef.current.moved && Math.hypot(dx, dy) > 4) {
       dragRef.current.moved = true;
+      ev.currentTarget.setPointerCapture?.(ev.pointerId);
     }
     if (dragRef.current.moved) {
       setPan({ x: dragRef.current.originX + dx, y: dragRef.current.originY + dy });
     }
   };
 
-  const handleMouseUp = (): void => {
-    dragRef.current.active = false;
+  const handlePointerUp = (ev: ReactPointerEvent<SVGSVGElement>): void => {
+    if (dragRef.current.pointerId === ev.pointerId) {
+      if (dragRef.current.moved) {
+        try {
+          ev.currentTarget.releasePointerCapture?.(ev.pointerId);
+        } catch {
+          // Ignore if capture was already released
+        }
+      }
+      dragRef.current.active = false;
+      dragRef.current.pointerId = null;
+    }
   };
 
   const resetView = (): void => {
@@ -339,13 +459,13 @@ export function MapBoardSvg({
   return (
     <div className={`relative h-full w-full overflow-hidden rounded-xl border border-amber-900/50 bg-[#2d515d] select-none ${className}`}>
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${geometry.viewW} ${geometry.viewH}`}
-        className="h-full w-full cursor-grab active:cursor-grabbing"
-        onWheel={handleWheel}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
+        className="h-full w-full touch-none cursor-grab active:cursor-grabbing"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onClick={() => {
           if (dragRef.current.moved) return;
           if (!isPreview && onProvinceClick) {
@@ -366,92 +486,8 @@ export function MapBoardSvg({
         </defs>
 
         <g transform={`translate(${pan.x.toFixed(1)}, ${pan.y.toFixed(1)}) scale(${zoom.toFixed(3)})`}>
-          {/* LAYER 1: Terrain (sea, ripples, landmass silhouette, mountains, bridges) */}
-          <g id="layer-terrain">
-            <rect x={0} y={0} width={geometry.viewW} height={geometry.viewH} fill="#4b7a8a" />
-            {geometry.ripples.map((rp) => (
-              <path
-                key={rp.key}
-                d={`M ${rp.cx - 5} ${rp.cy} Q ${rp.cx} ${rp.cy - 2.2} ${rp.cx + 5} ${rp.cy}`}
-                fill="none"
-                stroke="#8eb8c7"
-                strokeWidth={0.95}
-                strokeLinecap="round"
-                opacity={rp.isRiver ? 0.5 : 0.28}
-              />
-            ))}
-            <path
-              d={geometry.landmassPath}
-              fill="#284650"
-              stroke="#284650"
-              strokeWidth={5.5}
-              strokeLinejoin="round"
-            />
-            <path
-              d={geometry.landmassPath}
-              fill="#f5ebd6"
-              stroke="#5c4732"
-              strokeWidth={1.5}
-              strokeLinejoin="round"
-            />
-            {geometry.mountains.map((mt) => {
-              const cs = geometry.cellSize;
-              const cx = mt.x + cs / 2;
-              const cy = mt.y + cs / 2 + 2.5;
-              const s = cs * 0.42;
-              return (
-                <g key={mt.key} pointerEvents="none">
-                  <rect x={mt.x - 0.5} y={mt.y - 0.5} width={cs + 1} height={cs + 1} fill="#dfd1b4" />
-                  <path
-                    d={`M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4} Z`}
-                    fill="#b8a381"
-                    opacity={0.7}
-                  />
-                  <path
-                    d={`M ${cx - s} ${cy + s * 0.4} L ${cx - s * 0.22} ${cy - s * 0.85} L ${cx + s * 0.22} ${cy - s * 0.15} M ${cx + s * 0.1} ${cy - s * 0.3} L ${cx + s * 0.65} ${cy - s * 0.6} L ${cx + s} ${cy + s * 0.4}`}
-                    fill="none"
-                    stroke="#5c4a35"
-                    strokeWidth={1.1}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              );
-            })}
-            {geometry.bridges.map((br) => {
-              const cs = geometry.cellSize;
-              const x = geometry.pad + br.col * cs;
-              const y = geometry.pad + br.row * cs;
-              const cx = x + cs / 2;
-              const cy = y + cs / 2;
-              const bw = Math.max(8, cs * 0.44);
-              const over = 4;
-              if (br.orient === "horizontal") {
-                const bx = x - over;
-                const by = cy - bw / 2;
-                const len = cs + over * 2;
-                return (
-                  <g key={br.key} pointerEvents="none">
-                    <rect x={bx + 1.5} y={by + 2} width={len - 1} height={bw} rx={2} fill="#1b2e36" opacity={0.4} />
-                    <rect x={bx} y={by} width={len} height={bw} rx={2} fill="#b08452" stroke="#2c241b" strokeWidth={1} />
-                    <rect x={bx} y={by - 0.8} width={len} height={2} fill="#5e4021" />
-                    <rect x={bx} y={by + bw - 1.2} width={len} height={2} fill="#5e4021" />
-                  </g>
-                );
-              }
-              const bx = cx - bw / 2;
-              const by = y - over;
-              const len = cs + over * 2;
-              return (
-                <g key={br.key} pointerEvents="none">
-                  <rect x={bx + 2} y={by + 1.5} width={bw} height={len - 1} rx={2} fill="#1b2e36" opacity={0.4} />
-                  <rect x={bx} y={by} width={bw} height={len} rx={2} fill="#b08452" stroke="#2c241b" strokeWidth={1} />
-                  <rect x={bx - 0.8} y={by} width={2} height={len} fill="#5e4021" />
-                  <rect x={bx + bw - 1.2} y={by} width={2} height={len} fill="#5e4021" />
-                </g>
-              );
-            })}
-          </g>
+          {/* LAYER 1: Terrain (memoized static layer) */}
+          <TerrainLayer geometry={geometry} />
 
           {/* LAYER 2: Provinces (fill, borders, names, city markers, ? dynamic drops) */}
           <g id="layer-provinces">
@@ -832,7 +868,8 @@ export function MapBoardSvg({
           type="button"
           onClick={() => setZoom((z) => Math.max(0.6, Number((z * 0.85).toFixed(2))))}
           className="h-7 w-7 rounded hover:bg-slate-700"
-          title="Thu nhỏ"
+          title="Thu nhỏ bản đồ"
+          aria-label="Thu nhỏ bản đồ"
         >
           −
         </button>
@@ -843,7 +880,8 @@ export function MapBoardSvg({
           type="button"
           onClick={() => setZoom((z) => Math.min(3.0, Number((z * 1.18).toFixed(2))))}
           className="h-7 w-7 rounded hover:bg-slate-700"
-          title="Phóng to"
+          title="Phóng to bản đồ"
+          aria-label="Phóng to bản đồ"
         >
           +
         </button>
@@ -851,7 +889,8 @@ export function MapBoardSvg({
           type="button"
           onClick={resetView}
           className="rounded px-2 py-1 text-[11px] hover:bg-slate-700"
-          title="Vừa khung"
+          title="Đặt lại khung nhìn bản đồ"
+          aria-label="Đặt lại khung nhìn bản đồ"
         >
           Vừa khung
         </button>
