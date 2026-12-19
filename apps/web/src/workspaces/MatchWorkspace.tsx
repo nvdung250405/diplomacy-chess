@@ -4,7 +4,7 @@ import {
   type RoundResolution,
   type WarlordId,
 } from "@diplomacy-chess/game-core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { MapBoardSvg } from "../modules/board-renderer/index.js";
 import {
@@ -109,6 +109,7 @@ export default function MatchWorkspace({
   );
   const handleProvinceShiftClick = useChatStore((s) => s.handleProvinceShiftClick);
   const setChatMatchContext = useChatStore((s) => s.setMatchContext);
+  const publicChatExpanded = useChatStore((s) => s.publicExpanded);
 
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayRounds, setReplayRounds] = useState<number[]>([]);
@@ -127,12 +128,45 @@ export default function MatchWorkspace({
     setChatMatchContext(matchState.matchId, matchState.chatChannels);
   }, [matchState, setChatMatchContext]);
 
+  // Dynamic document.title synced with current round
+  const currentRound = matchState?.currentRound ?? null;
+  useEffect(() => {
+    if (currentRound === null) return;
+    document.title = `Trận đấu • Vòng ${currentRound} — Đại Việt Cổ Đồ`;
+  }, [currentRound]);
+
   // Abort any in-flight replay fetch on unmount
   useEffect(() => {
     return () => {
       replayAbortRef.current?.abort();
     };
   }, []);
+
+  const closeReplay = useCallback((): void => {
+    replayAbortRef.current?.abort();
+    replaySeqRef.current += 1;
+    setReplayOpen(false);
+    setReplayResolution(null);
+    setReplaySelectedRound(null);
+    setReplayLoading(false);
+  }, []);
+
+  // Unified Escape shortcut: deselect unit or close in-match Replay bar
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key !== "Escape") return;
+      if (reportTarget || publicChatExpanded) return;
+      if (selectedUnitProvinceId !== null) {
+        ev.preventDefault();
+        selectUnit(null);
+      } else if (replayOpen) {
+        ev.preventDefault();
+        closeReplay();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reportTarget, publicChatExpanded, selectedUnitProvinceId, replayOpen, selectUnit, closeReplay]);
 
   // Restore hostUserId if the user refreshed directly on #/match/:id without room state in RAM
   const matchRoomCode = matchState?.roomCode ?? null;
@@ -184,6 +218,7 @@ export default function MatchWorkspace({
 
   const openInMatchReplay = async (): Promise<void> => {
     const { seq, signal } = startNewReplayRequest();
+    selectUnit(null);
     setReplayOpen(true);
     setReplayLoading(true);
     try {
@@ -226,16 +261,11 @@ export default function MatchWorkspace({
     }
   };
 
-  const closeReplay = (): void => {
-    replayAbortRef.current?.abort();
-    replaySeqRef.current += 1;
-    setReplayOpen(false);
-    setReplayResolution(null);
-    setReplaySelectedRound(null);
-    setReplayLoading(false);
-  };
-
   const handleProvinceClick = (provinceId: string): void => {
+    if (replayOpen) {
+      closeReplay();
+    }
+
     if (!provinceId) {
       selectUnit(null);
       return;
@@ -313,7 +343,7 @@ export default function MatchWorkspace({
   const displayedShowOverlay = (replayOpen && replayResolution !== null) || showLastRoundOverlay;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
       <MatchHeaderBar
         matchState={matchState}
         clockOffsetMs={clockOffsetMs}
@@ -343,7 +373,7 @@ export default function MatchWorkspace({
             onProvinceShiftClick={handleProvinceShiftClick}
           />
 
-          {selectedUnitCanCommand && selectedUnitProvinceId && (
+          {!replayOpen && selectedUnitCanCommand && selectedUnitProvinceId && (
             <OrderCommandBar
               provinceName={provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
               selectedUnitProvinceId={selectedUnitProvinceId}
@@ -371,7 +401,7 @@ export default function MatchWorkspace({
           )}
         </div>
 
-        <div className="min-h-0 lg:col-span-3">
+        <div className="min-h-0 lg:col-span-3 lg:overflow-y-auto">
           <TacticalSidebar
             mapSnapshot={mapSnapshot}
             matchState={matchState}

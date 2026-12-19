@@ -1,1 +1,69 @@
 @import "tailwindcss";
+
+@theme {
+  --color-dv-bg: #020617;
+  --color-dv-surface: #0f172a;
+  --color-dv-surface-muted: #0b1120;
+  --color-dv-border: #334155;
+  --color-dv-border-warm: #78350f;
+  --color-dv-accent: #f59e0b;
+  --color-dv-accent-bright: #fbbf24;
+  --color-dv-text: #f1f5f9;
+  --color-dv-text-muted: #94a3b8;
+  --color-dv-danger: #f43f5e;
+  --color-dv-success: #10b981;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-dv-bg);
+    color: var(--color-dv-text);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #fbbf24;
+    outline-offset: 2px;
+  }
+
+  /* Compact dark scrollbars matching slate-950 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.55) rgba(2, 6, 23, 0.6);
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: rgba(2, 6, 23, 0.6);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: rgba(100, 116, 139, 0.55);
+    border-radius: 9999px;
+    border: 2px solid rgba(2, 6, 23, 0.6);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(148, 163, 184, 0.75);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

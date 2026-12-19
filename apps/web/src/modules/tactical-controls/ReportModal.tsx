@@ -94,7 +94,7 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại báo cáo"
-            className="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="flex min-h-8 min-w-8 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white max-lg:min-h-10 max-lg:min-w-10"
           >
             ✕
           </button>
@@ -115,7 +115,7 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
               ref={selectRef}
               value={reason}
               onChange={(e) => setReason(e.target.value as ModerationReportReason)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-rose-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             >
               {REPORT_REASONS.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -135,7 +135,7 @@ export function ReportModal({ matchId, target, onClose, onSubmitted }: ReportMod
               rows={3}
               onChange={(e) => setDetails(e.target.value)}
               placeholder="Ghi ngắn gọn tình huống vi phạm..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-rose-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
             />
           </div>
 

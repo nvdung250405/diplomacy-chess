@@ -39,9 +39,9 @@ export function MatchHeaderBar({
         </button>
         <div>
           <span className="font-mono text-amber-300">Phòng {matchState.roomCode}</span>
-          <span className="mx-2 text-slate-600">•</span>
+          <span className="mx-2 text-slate-400">•</span>
           <span className="font-bold text-slate-100">Vòng {matchState.currentRound}</span>
-          <span className="mx-2 text-slate-600">•</span>
+          <span className="mx-2 text-slate-400">•</span>
           <span className="text-amber-200">
             {getPhaseLabel(matchState.currentPhase, matchState.matchStatus)}
           </span>

@@ -30,7 +30,7 @@ function PrivateMessagesList({
   return (
     <div ref={listRef} className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2 text-[11px]">
       {messages.length === 0 ? (
-        <p className="py-4 text-center text-[10px] text-slate-500">
+        <p className="py-4 text-center text-[10px] text-slate-400">
           Bắt đầu mật đàm bí mật. Shift+Click tỉnh trên bản đồ để chèn địa danh.
         </p>
       ) : (
@@ -69,7 +69,7 @@ function PrivateMessagesList({
                         senderDisplayName: msg.senderDisplayName,
                       })
                     }
-                    className="mt-1 text-[10px] text-slate-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
+                    className="mt-1 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
                     title="Báo cáo tin nhắn"
                     aria-label="Báo cáo tin nhắn"
                   >
@@ -232,7 +232,7 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
                   onFocus={() => setFocusedTarget(target)}
                   onChange={(e) => setDraftText(target, e.target.value)}
                   placeholder="Gửi mật đàm..."
-                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
                 />
                 <button
                   type="submit"

@@ -10,13 +10,54 @@ import {
   type SpawnMode,
   type WinCondition,
 } from "@diplomacy-chess/game-core";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapBoardSvg } from "../../board-renderer/index.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useLobbyStore } from "../stores/lobby-store.js";
 
 export interface RoomDetailViewProps {
   readonly onLeftRoom: () => void;
+}
+
+export const SEED_DEBOUNCE_MS = 400;
+
+/**
+ * Validates raw seed input text and returns the numeric seed to commit
+ * only when it is a positive integer different from the current room seed.
+ */
+export function resolveSeedUpdate(raw: string, currentSeed: number): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 1 || value === currentSeed) {
+    return null;
+  }
+  return value;
+}
+
+const PRESET_SHORT_LABELS: Readonly<Record<PresetId, string>> = {
+  STANDARD: "Chuẩn",
+  BLITZ: "Đánh nhanh",
+  GRAND_12: "Đại chiến 12",
+  CLASSIC: "Cổ điển",
+};
+
+function copyTextFallback(text: string): boolean {
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "true");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
@@ -33,7 +74,41 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
     startMatch,
   } = useLobbyStore();
 
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [seedInput, setSeedInput] = useState(() => (currentRoom ? String(currentRoom.mapSeed) : ""));
+  const seedTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const currentSeed = currentRoom?.mapSeed ?? null;
+  const currentRoomCode = currentRoom?.roomCode ?? null;
+
+  // Keep dynamic document.title synced with current room code
+  useEffect(() => {
+    if (!currentRoomCode) return;
+    document.title = `Phòng ${currentRoomCode} — Đại Việt Cổ Đồ`;
+  }, [currentRoomCode]);
+
+  // Keep local seed input synced when room seed updates from server/random button
+  useEffect(() => {
+    if (currentSeed === null) return;
+    if (seedTimerRef.current !== null) {
+      window.clearTimeout(seedTimerRef.current);
+      seedTimerRef.current = null;
+    }
+    setSeedInput(String(currentSeed));
+  }, [currentSeed]);
+
+  // Clear pending timers on unmount
+  useEffect(() => {
+    return () => {
+      if (seedTimerRef.current !== null) {
+        window.clearTimeout(seedTimerRef.current);
+      }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!currentRoom) return null;
 
@@ -41,14 +116,55 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
   const spec = MAP_SIZE_SPECS[currentRoom.config.mapSize];
   const canStart = isHost && currentRoom.members.length >= 2 && currentRoom.status === "OPEN";
 
+  const clearSeedTimer = (): void => {
+    if (seedTimerRef.current !== null) {
+      window.clearTimeout(seedTimerRef.current);
+      seedTimerRef.current = null;
+    }
+  };
+
+  const commitSeed = (raw: string): void => {
+    clearSeedTimer();
+    const nextSeed = resolveSeedUpdate(raw, currentRoom.mapSeed);
+    if (nextSeed !== null) {
+      void updateRoomConfig({ seed: nextSeed });
+    }
+  };
+
+  const scheduleSeedCommit = (raw: string): void => {
+    clearSeedTimer();
+    if (resolveSeedUpdate(raw, currentRoom.mapSeed) === null) return;
+    seedTimerRef.current = window.setTimeout(() => {
+      seedTimerRef.current = null;
+      const nextSeed = resolveSeedUpdate(raw, currentRoom.mapSeed);
+      if (nextSeed !== null) {
+        void updateRoomConfig({ seed: nextSeed });
+      }
+    }, SEED_DEBOUNCE_MS);
+  };
+
+  const showCopyFeedback = (status: "copied" | "error"): void => {
+    setCopyStatus(status);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyStatus("idle");
+      copyTimerRef.current = null;
+    }, 1800);
+  };
+
   const handleCopyCode = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(currentRoom.roomCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(currentRoom.roomCode);
+        showCopyFeedback("copied");
+        return;
+      }
     } catch {
-      // Clipboard may be unavailable in non-HTTPS contexts
+      // Fallback below for non-HTTPS contexts
     }
+    showCopyFeedback(copyTextFallback(currentRoom.roomCode) ? "copied" : "error");
   };
 
   const patchConfig = (config: MatchConfigPatch): void => {
@@ -56,7 +172,9 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
   };
 
   const handleRandomSeed = (): void => {
+    clearSeedTimer();
     const nextSeed = Math.floor(100 + Math.random() * 899999);
+    setSeedInput(String(nextSeed));
     void updateRoomConfig({ seed: nextSeed });
   };
 
@@ -77,9 +195,19 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
             <button
               type="button"
               onClick={() => void handleCopyCode()}
-              className="rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+              className={`rounded-md border px-2.5 py-1 text-xs transition ${
+                copyStatus === "error"
+                  ? "border-rose-500/60 bg-rose-950/50 text-rose-200"
+                  : copyStatus === "copied"
+                    ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200"
+                    : "border-slate-700 text-slate-200 hover:bg-slate-800"
+              }`}
             >
-              {copied ? "Đã copy" : "Copy"}
+              {copyStatus === "copied"
+                ? "Đã sao chép"
+                : copyStatus === "error"
+                  ? "Không thể tự sao chép"
+                  : "Sao chép"}
             </button>
           </div>
           <div className="flex items-center gap-2">
@@ -161,12 +289,13 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                     <button
                       key={pid}
                       type="button"
+                      data-preset={pid}
                       disabled={!isHost}
                       onClick={() => void updateRoomConfig({ preset: pid })}
-                      className="rounded-md border border-slate-700 bg-slate-950 py-1.5 text-[10px] font-semibold text-amber-200 hover:border-amber-500 disabled:opacity-50"
+                      className="rounded-md border border-slate-700 bg-slate-950 px-1 py-1.5 text-[10px] font-semibold text-amber-200 hover:border-amber-500 disabled:opacity-50"
                       title={PRESET_DEFINITIONS[pid].description}
                     >
-                      {pid}
+                      {PRESET_SHORT_LABELS[pid]}
                     </button>
                   ))}
                 </div>
@@ -189,17 +318,28 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-slate-400">Seed bản đồ</span>
+                <span className="mb-1 block text-slate-400">Mã bản đồ</span>
                 <div className="flex gap-1">
                   <input
                     type="number"
                     disabled={!isHost}
                     min={1}
-                    value={currentRoom.mapSeed}
+                    value={seedInput}
                     onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isInteger(v) && v >= 1) {
-                        void updateRoomConfig({ seed: v });
+                      const nextRaw = e.target.value;
+                      setSeedInput(nextRaw);
+                      scheduleSeedCommit(nextRaw);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitSeed(seedInput);
+                      }
+                    }}
+                    onBlur={() => {
+                      commitSeed(seedInput);
+                      if (resolveSeedUpdate(seedInput, currentRoom.mapSeed) === null) {
+                        setSeedInput(String(currentRoom.mapSeed));
                       }
                     }}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-slate-100 disabled:opacity-50"
@@ -208,8 +348,9 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                     type="button"
                     disabled={!isHost}
                     onClick={handleRandomSeed}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-2 hover:bg-slate-700 disabled:opacity-50"
-                    title="Random Seed"
+                    aria-label="Tạo ngẫu nhiên mã bản đồ"
+                    className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 max-lg:min-h-10 max-lg:min-w-10"
+                    title="Tạo ngẫu nhiên mã bản đồ"
                   >
                     🎲
                   </button>
@@ -231,7 +372,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   <option value="5M">5 phút</option>
                   <option value="10M">10 phút</option>
                   <option value="15M">15 phút</option>
-                  <option value="UNLIMITED">Tự do (UNLIMITED)</option>
+                  <option value="UNLIMITED">Không giới hạn</option>
                 </select>
               </label>
 
@@ -340,12 +481,25 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
         {/* Right: Map preview */}
         <div className="flex flex-col lg:col-span-7">
           <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
-            <span>Xem trước bản đồ (Engine v2.5.0 • Seed {currentRoom.mapSeed})</span>
-            {previewLoading && <span className="text-amber-300">Đang sinh bản đồ...</span>}
+            <span>Xem trước bản đồ • Mã bản đồ #{currentRoom.mapSeed}</span>
+            {previewLoading && <span className="text-amber-300">Đang sinh bản đồ mới...</span>}
           </div>
-          <div className="h-[540px] flex-1">
+          <div className="relative h-[540px] flex-1">
             {previewSnapshot ? (
-              <MapBoardSvg mapSnapshot={previewSnapshot} mode="preview" />
+              <>
+                <MapBoardSvg mapSnapshot={previewSnapshot} mode="preview" />
+                {previewLoading && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-slate-950/45 backdrop-blur-[1px]"
+                  >
+                    <div className="rounded-xl border border-amber-500/50 bg-slate-900/90 px-4 py-2 text-xs font-semibold text-amber-200 shadow-xl">
+                      Đang sinh bản đồ mới...
+                    </div>
+                  </div>
+                )}
+              </>
             ) : !previewLoading && previewError ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-rose-500/40 bg-slate-900/70 px-6 text-center text-sm text-rose-200">
                 <p>Không thể tải bản xem trước bản đồ.</p>

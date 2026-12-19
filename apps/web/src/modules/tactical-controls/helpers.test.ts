@@ -1,6 +1,11 @@
 import type { OrderInput } from "@diplomacy-chess/game-core";
 import { describe, expect, it } from "vitest";
-import { formatCountdown, getRelicAvailability } from "./helpers.js";
+import {
+  formatCountdown,
+  getMatchStatusLabel,
+  getPlayerStatusLabel,
+  getRelicAvailability,
+} from "./helpers.js";
 
 describe("tactical-controls helpers", () => {
   it("disables CO_LOA_SEAL on ATTACK and MAGIC_CROSSBOW on DEFEND (2x3 matrix)", () => {
@@ -52,5 +57,15 @@ describe("tactical-controls helpers", () => {
     expect(formatCountdown(ends, 5000, now)).toBe("01:30");
     // Past deadline clamps to 00:00
     expect(formatCountdown(ends, 120_000, now)).toBe("00:00");
+  });
+
+  it("maps PlayerStatus and MatchStatus enums to Vietnamese labels", () => {
+    expect(getPlayerStatusLabel("ALIVE")).toBe("Đang chiến đấu");
+    expect(getPlayerStatusLabel("ELIMINATED")).toBe("Bị loại");
+    expect(getPlayerStatusLabel("SURRENDERED")).toBe("Đầu hàng");
+
+    expect(getMatchStatusLabel("ACTIVE")).toBe("Đang diễn ra");
+    expect(getMatchStatusLabel("FINISHED")).toBe("Đã kết thúc");
+    expect(getMatchStatusLabel("ABORTED")).toBe("Đã hủy");
   });
 });

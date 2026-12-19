@@ -232,7 +232,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
                           senderDisplayName: msg.senderDisplayName,
                         })
                       }
-                      className="shrink-0 text-[10px] text-slate-500 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
+                      className="shrink-0 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
                       title="Báo cáo tin nhắn"
                       aria-label="Báo cáo tin nhắn"
                     >
@@ -259,7 +259,7 @@ export function PublicChatOverlay({ matchState, onReportMessage }: PublicChatOve
             onFocus={() => setFocusedTarget({ type: "PUBLIC" })}
             onChange={(e) => setDraftText({ type: "PUBLIC" }, e.target.value)}
             placeholder="Nhắn tin... (Shift+Click tỉnh để chèn)"
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
           />
           <button
             type="submit"

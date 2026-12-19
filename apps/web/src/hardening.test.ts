@@ -8,6 +8,7 @@ import {
   gameSocket,
   type ConnectionStatus,
 } from "./modules/lobby-network/socket-client.js";
+import { resolveSeedUpdate } from "./modules/lobby-network/components/RoomDetailView.js";
 import { useLobbyStore } from "./modules/lobby-network/stores/lobby-store.js";
 import type { AuthResponse, ChatMessageView, RoomDetail } from "./modules/lobby-network/types.js";
 
@@ -320,5 +321,16 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect(previewSpy).toHaveBeenCalledTimes(2);
     expect(useLobbyStore.getState().previewError).toBeNull();
     expect(useLobbyStore.getState().previewSnapshot).toEqual({ seed: 202 });
+  });
+
+  it("validates seed updates before committing debounced RoomDetailView changes", () => {
+    expect(resolveSeedUpdate("", 1473)).toBeNull();
+    expect(resolveSeedUpdate("   ", 1473)).toBeNull();
+    expect(resolveSeedUpdate("0", 1473)).toBeNull();
+    expect(resolveSeedUpdate("-5", 1473)).toBeNull();
+    expect(resolveSeedUpdate("12.5", 1473)).toBeNull();
+    expect(resolveSeedUpdate("abc", 1473)).toBeNull();
+    expect(resolveSeedUpdate("1473", 1473)).toBeNull();
+    expect(resolveSeedUpdate(" 2026 ", 1473)).toBe(2026);
   });
 });
