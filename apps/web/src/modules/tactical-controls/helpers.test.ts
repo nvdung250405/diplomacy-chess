@@ -5,6 +5,7 @@ import {
   getMatchStatusLabel,
   getPlayerStatusLabel,
   getRelicAvailability,
+  pickNextUnitByTab,
 } from "./helpers.js";
 
 describe("tactical-controls helpers", () => {
@@ -67,5 +68,21 @@ describe("tactical-controls helpers", () => {
     expect(getMatchStatusLabel("ACTIVE")).toBe("Đang diễn ra");
     expect(getMatchStatusLabel("FINISHED")).toBe("Đã kết thúc");
     expect(getMatchStatusLabel("ABORTED")).toBe("Đã hủy");
+  });
+
+  it("cycles units with Tab prioritizing unordered units before ordered ones", () => {
+    const units = ["p1", "p2", "p3"];
+    const ordered = new Set(["p1"]);
+
+    // From nothing: picks first unordered unit (p2)
+    expect(pickNextUnitByTab(units, ordered, null, 1)).toBe("p2");
+    // Forward cycles unordered -> ordered -> wrap
+    expect(pickNextUnitByTab(units, ordered, "p2", 1)).toBe("p3");
+    expect(pickNextUnitByTab(units, ordered, "p3", 1)).toBe("p1");
+    expect(pickNextUnitByTab(units, ordered, "p1", 1)).toBe("p2");
+    // Backward from p2 goes to p1
+    expect(pickNextUnitByTab(units, ordered, "p2", -1)).toBe("p1");
+    // Empty unit list returns null
+    expect(pickNextUnitByTab([], ordered, null, 1)).toBeNull();
   });
 });

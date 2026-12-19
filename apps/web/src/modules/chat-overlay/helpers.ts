@@ -55,6 +55,9 @@ export function insertProvinceMention(
   return { text, mentionedIds };
 }
 
+export const TFT_CHAT_DEFAULT_POS: OverlayPosition = { x: 16, y: 64 };
+export const TFT_CHAT_MIN_Y = 60;
+
 /**
  * Clamps a draggable overlay box inside the visible viewport bounds.
  */
@@ -65,25 +68,34 @@ export function clampOverlayPosition(
   boxW: number,
   boxH: number,
   margin = 8,
+  minY = margin,
 ): OverlayPosition {
   const maxX = Math.max(margin, viewportW - boxW - margin);
-  const maxY = Math.max(margin, viewportH - boxH - margin);
+  const maxY = Math.max(minY, viewportH - boxH - margin);
   return {
     x: Math.round(Math.min(Math.max(margin, pos.x), maxX)),
-    y: Math.round(Math.min(Math.max(margin, pos.y), maxY)),
+    y: Math.round(Math.min(Math.max(minY, pos.y), maxY)),
   };
 }
 
 export function loadTftChatPosition(
-  fallback: OverlayPosition = { x: 16, y: 16 },
+  fallback: OverlayPosition = TFT_CHAT_DEFAULT_POS,
 ): OverlayPosition {
   try {
     if (typeof window === "undefined" || !window.localStorage) return fallback;
     const raw = window.localStorage.getItem(TFT_CHAT_POS_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
-    if (typeof parsed.x === "number" && Number.isFinite(parsed.x) && typeof parsed.y === "number" && Number.isFinite(parsed.y)) {
-      return { x: parsed.x, y: parsed.y };
+    if (
+      typeof parsed.x === "number" &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === "number" &&
+      Number.isFinite(parsed.y)
+    ) {
+      return {
+        x: parsed.x,
+        y: parsed.y < TFT_CHAT_MIN_Y ? TFT_CHAT_DEFAULT_POS.y : parsed.y,
+      };
     }
     return fallback;
   } catch {

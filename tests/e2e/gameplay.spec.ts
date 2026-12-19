@@ -57,6 +57,17 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
     await expect(pageB.locator("#layer-provinces path").first()).toBeVisible();
 
+    // 4b. Verify keyboard shortcuts modal ('?' / Esc) and tactical drawer ('O')
+    await pageA.keyboard.press("?");
+    await expect(pageA.getByRole("dialog", { name: /Bảng phím tắt/ })).toBeVisible();
+    await pageA.keyboard.press("Escape");
+    await expect(pageA.getByRole("dialog", { name: /Bảng phím tắt/ })).toBeHidden();
+
+    await pageA.keyboard.press("o");
+    await expect(pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" })).toBeVisible();
+    await pageA.keyboard.press("o");
+    await expect(pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" })).toBeHidden();
+
     // 5. Public TFT chat + Shift+Click province mention
     await pageA.getByRole("button", { name: "Enter" }).click();
     const publicInputA = pageA.getByPlaceholder(/Nhắn tin\.\.\./);
@@ -99,7 +110,8 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
       expect(pageB.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
     ]);
 
-    // 8. Player B surrenders -> both see Match Finished modal -> Full Replay bar
+    // 8. Player B opens tactical drawer and surrenders -> both see Match Finished modal -> Full Replay bar
+    await pageB.getByRole("button", { name: /Mở bảng chiến thuật/ }).click();
     await pageB.getByRole("button", { name: "Đầu hàng" }).click();
     await pageB.getByRole("button", { name: "Xác nhận" }).click();
 
