@@ -6,6 +6,7 @@ import {
   getPlayerStatusLabel,
   getRelicAvailability,
   pickNextUnitByTab,
+  sortTargetsClockwise,
 } from "./helpers.js";
 
 describe("tactical-controls helpers", () => {
@@ -84,5 +85,40 @@ describe("tactical-controls helpers", () => {
     expect(pickNextUnitByTab(units, ordered, "p2", -1)).toBe("p1");
     // Empty unit list returns null
     expect(pickNextUnitByTab([], ordered, null, 1)).toBeNull();
+  });
+
+  it("sorts valid targets clockwise starting from 12 o'clock with origin first", () => {
+    const coords = {
+      center: { cx: 100, cy: 100 },
+      north: { cx: 100, cy: 50 },
+      ne: { cx: 140, cy: 60 },
+      east: { cx: 150, cy: 100 },
+      south: { cx: 100, cy: 150 },
+      west: { cx: 50, cy: 100 },
+      nw: { cx: 60, cy: 60 },
+    };
+
+    const unsorted = ["west", "south", "nw", "east", "center", "north", "ne"];
+    expect(sortTargetsClockwise("center", unsorted, coords)).toEqual([
+      "center",
+      "north",
+      "ne",
+      "east",
+      "south",
+      "west",
+      "nw",
+    ]);
+
+    // Without origin (attack targets)
+    const noOrigin = ["south", "west", "east", "north"];
+    expect(sortTargetsClockwise("center", noOrigin, coords)).toEqual([
+      "north",
+      "east",
+      "south",
+      "west",
+    ]);
+
+    // Missing origin coordinate falls back cleanly to original order
+    expect(sortTargetsClockwise("missing", noOrigin, coords)).toEqual(noOrigin);
   });
 });

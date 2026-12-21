@@ -121,7 +121,7 @@ export function OrderCommandBar({
         <span><kbd className="font-mono text-amber-200">1</kbd> Công</span>
         <span><kbd className="font-mono text-amber-200">2</kbd> Thủ</span>
         <span><kbd className="font-mono text-amber-200">3–5</kbd> Bảo vật</span>
-        <span><kbd className="font-mono text-amber-200">←/→</kbd> chọn đích</span>
+        <span><kbd className="font-mono text-amber-200">Tab</kbd> xoay mục tiêu</span>
         <span><kbd className="font-mono text-amber-200">Enter</kbd> chốt</span>
         <span><kbd className="font-mono text-amber-200">Del</kbd> xóa</span>
         <span><kbd className="font-mono text-amber-200">Esc</kbd> hủy</span>

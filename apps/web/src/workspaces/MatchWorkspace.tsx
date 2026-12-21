@@ -8,6 +8,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal.js";
+import { RulesModal } from "../components/RulesModal.js";
+import { TftPhaseBanner, TftUrgentBorder } from "../components/TftPhaseBanner.js";
 import { MapBoardSvg, type MapBoardSvgHandle } from "../modules/board-renderer/index.js";
 import {
   ChatHeadsDock,
@@ -34,6 +36,8 @@ import {
   getRelicAvailability,
   getReplayRoundNumbers,
   pickNextUnitByTab,
+  sortTargetsClockwise,
+  type ProvinceCoord,
   type ReportModalTarget,
 } from "../modules/tactical-controls/index.js";
 
@@ -136,6 +140,7 @@ export default function MatchWorkspace({
   const setPublicChatExpanded = useChatStore((s) => s.setPublicExpanded);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [keyboardTargetProvinceId, setKeyboardTargetProvinceId] = useState<string | null>(null);
   const [replayOpen, setReplayOpen] = useState(false);
@@ -213,6 +218,16 @@ export default function MatchWorkspace({
     return map;
   }, [mapSnapshot]);
 
+  const provinceCoordsById = useMemo<Record<string, ProvinceCoord>>(() => {
+    const record: Record<string, ProvinceCoord> = {};
+    if (mapSnapshot) {
+      for (const p of mapSnapshot.provinces) {
+        record[p.id] = { cx: p.centroid.c, cy: p.centroid.r };
+      }
+    }
+    return record;
+  }, [mapSnapshot]);
+
   const currentValidTargets = useMemo(() => {
     if (
       !coreState ||
@@ -235,6 +250,11 @@ export default function MatchWorkspace({
       hooks,
     );
   }, [coreState, matchState, selectedUnitProvinceId, selectedAction, selectedRelic]);
+
+  const sortedValidTargets = useMemo(() => {
+    if (!selectedUnitProvinceId || currentValidTargets.length === 0) return [];
+    return sortTargetsClockwise(selectedUnitProvinceId, currentValidTargets, provinceCoordsById);
+  }, [selectedUnitProvinceId, currentValidTargets, provinceCoordsById]);
 
   const myUnitProvinceIds = useMemo(() => {
     if (!matchState || !matchState.myWarlordId) return [];
@@ -287,7 +307,7 @@ export default function MatchWorkspace({
     }
   }, [replayOpen, closeReplay, matchState?.lastRoundResolution, openInMatchReplay]);
 
-  const anyModalOpen = shortcutsOpen || reportTarget !== null || finishedPayload !== null;
+  const anyModalOpen = rulesOpen || shortcutsOpen || reportTarget !== null || finishedPayload !== null;
   const selectedUnitCanCommand = Boolean(
     matchState &&
       matchState.viewerRole === "PLAYER" &&
@@ -303,6 +323,11 @@ export default function MatchWorkspace({
     const onKeyDown = (ev: KeyboardEvent): void => {
       // Escape priority chain: Modal -> PublicChat -> Deselect unit -> ReplayBar -> Drawer
       if (ev.key === "Escape") {
+        if (rulesOpen) {
+          ev.preventDefault();
+          setRulesOpen(false);
+          return;
+        }
         if (shortcutsOpen) {
           ev.preventDefault();
           setShortcutsOpen(false);
@@ -339,11 +364,22 @@ export default function MatchWorkspace({
       // '?' toggles KeyboardShortcutsModal
       if (ev.key === "?" || (ev.key === "/" && ev.shiftKey)) {
         ev.preventDefault();
+        setRulesOpen(false);
         setShortcutsOpen((prev) => !prev);
         return;
       }
 
-      if (shortcutsOpen) return;
+      const lower = ev.key.toLowerCase();
+
+      // 'R' toggles RulesModal
+      if (lower === "r" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        ev.preventDefault();
+        setShortcutsOpen(false);
+        setRulesOpen((prev) => !prev);
+        return;
+      }
+
+      if (shortcutsOpen || rulesOpen) return;
 
       // Ctrl+Enter locks/unlocks orders in Phase 1
       if (
@@ -358,8 +394,6 @@ export default function MatchWorkspace({
         else lockOrders();
         return;
       }
-
-      const lower = ev.key.toLowerCase();
 
       // HUD toggles
       if (lower === "o") {
@@ -380,6 +414,11 @@ export default function MatchWorkspace({
       if (lower === "l") {
         ev.preventDefault();
         mapRef.current?.toggleLegend();
+        return;
+      }
+      if (lower === "n") {
+        ev.preventDefault();
+        mapRef.current?.toggleProvinceLabels();
         return;
       }
 
@@ -420,28 +459,26 @@ export default function MatchWorkspace({
         return;
       }
 
-      // Arrow keys pan map when no unit is selected
-      if (!selectedUnitCanCommand) {
-        if (ev.key === "ArrowUp") {
-          ev.preventDefault();
-          mapRef.current?.panBy(0, PAN_STEP_PX);
-          return;
-        }
-        if (ev.key === "ArrowDown") {
-          ev.preventDefault();
-          mapRef.current?.panBy(0, -PAN_STEP_PX);
-          return;
-        }
-        if (ev.key === "ArrowLeft") {
-          ev.preventDefault();
-          mapRef.current?.panBy(PAN_STEP_PX, 0);
-          return;
-        }
-        if (ev.key === "ArrowRight") {
-          ev.preventDefault();
-          mapRef.current?.panBy(-PAN_STEP_PX, 0);
-          return;
-        }
+      // Arrow keys always pan map consistently
+      if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        mapRef.current?.panBy(0, PAN_STEP_PX);
+        return;
+      }
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        mapRef.current?.panBy(0, -PAN_STEP_PX);
+        return;
+      }
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        mapRef.current?.panBy(PAN_STEP_PX, 0);
+        return;
+      }
+      if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        mapRef.current?.panBy(-PAN_STEP_PX, 0);
+        return;
       }
 
       // Space: Lock / Unlock in Phase 1
@@ -457,25 +494,39 @@ export default function MatchWorkspace({
         return;
       }
 
-      // Tab / Shift+Tab: Cycle friendly units (prioritizing unordered units)
+      // Tab / Shift+Tab:
+      // - No unit selected -> cycle friendly units (prioritizing unordered units)
+      // - Unit selected in Phase 1 -> cycle valid targets clockwise (Shift+Tab counter-clockwise)
       if (
         ev.key === "Tab" &&
         matchState.viewerRole === "PLAYER" &&
         matchState.currentPhase === "PHASE_1_ACTION" &&
-        !matchState.myOrdersLocked &&
-        myUnitProvinceIds.length > 0
+        !matchState.myOrdersLocked
       ) {
         ev.preventDefault();
-        const orderedSet = new Set(draftOrders.map((o) => o.unitProvinceId));
-        const nextId = pickNextUnitByTab(
-          myUnitProvinceIds,
-          orderedSet,
-          selectedUnitProvinceId,
-          ev.shiftKey ? -1 : 1,
-        );
-        if (nextId) {
-          if (replayOpen) closeReplay();
-          selectUnit(nextId);
+        const step: 1 | -1 = ev.shiftKey ? -1 : 1;
+        if (selectedUnitProvinceId !== null) {
+          if (sortedValidTargets.length === 0) return;
+          setKeyboardTargetProvinceId((prev) => {
+            const idx = prev ? sortedValidTargets.indexOf(prev) : -1;
+            if (idx === -1) {
+              return step === 1
+                ? (sortedValidTargets[0] ?? null)
+                : (sortedValidTargets[sortedValidTargets.length - 1] ?? null);
+            }
+            const nextIdx =
+              (idx + step + sortedValidTargets.length) % sortedValidTargets.length;
+            return sortedValidTargets[nextIdx] ?? null;
+          });
+          return;
+        }
+        if (myUnitProvinceIds.length > 0) {
+          const orderedSet = new Set(draftOrders.map((o) => o.unitProvinceId));
+          const nextId = pickNextUnitByTab(myUnitProvinceIds, orderedSet, null, step);
+          if (nextId) {
+            if (replayOpen) closeReplay();
+            selectUnit(nextId);
+          }
         }
         return;
       }
@@ -509,29 +560,6 @@ export default function MatchWorkspace({
         }
         return;
       }
-      if (
-        ev.key === "[" ||
-        ev.key === "]" ||
-        ev.key === "ArrowLeft" ||
-        ev.key === "ArrowRight" ||
-        ev.key === "ArrowUp" ||
-        ev.key === "ArrowDown"
-      ) {
-        if (currentValidTargets.length === 0) return;
-        ev.preventDefault();
-        const step = ev.key === "[" || ev.key === "ArrowLeft" || ev.key === "ArrowUp" ? -1 : 1;
-        setKeyboardTargetProvinceId((prev) => {
-          const idx = prev ? currentValidTargets.indexOf(prev) : -1;
-          if (idx === -1) {
-            return step === 1
-              ? (currentValidTargets[0] ?? null)
-              : (currentValidTargets[currentValidTargets.length - 1] ?? null);
-          }
-          const nextIdx = (idx + step + currentValidTargets.length) % currentValidTargets.length;
-          return currentValidTargets[nextIdx] ?? null;
-        });
-        return;
-      }
       if (ev.key === "Enter" && keyboardTargetProvinceId) {
         ev.preventDefault();
         assignTarget(keyboardTargetProvinceId);
@@ -548,6 +576,7 @@ export default function MatchWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     matchState,
+    rulesOpen,
     shortcutsOpen,
     reportTarget,
     finishedPayload,
@@ -559,7 +588,7 @@ export default function MatchWorkspace({
     selectedRelic,
     draftOrders,
     myUnitProvinceIds,
-    currentValidTargets,
+    sortedValidTargets,
     keyboardTargetProvinceId,
     replayOpen,
     drawerOpen,
@@ -749,12 +778,24 @@ export default function MatchWorkspace({
         draftCount={draftOrders.length}
         drawerOpen={drawerOpen}
         replayOpen={replayOpen}
+        rulesOpen={rulesOpen}
         shortcutsOpen={shortcutsOpen}
         onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
         onToggleReplay={toggleReplay}
-        onToggleShortcuts={() => setShortcutsOpen((prev) => !prev)}
+        onToggleRules={() => {
+          setShortcutsOpen(false);
+          setRulesOpen((prev) => !prev);
+        }}
+        onToggleShortcuts={() => {
+          setRulesOpen(false);
+          setShortcutsOpen((prev) => !prev);
+        }}
         onBackToLobby={handleReturn}
       />
+
+      {/* TFT-style final-10s warning pulse & phase transition banner */}
+      <TftUrgentBorder matchState={matchState} clockOffsetMs={clockOffsetMs} />
+      <TftPhaseBanner matchState={matchState} />
 
       {/* Bottom-Center Dock (strictly 1 of 3 mutually exclusive modes) */}
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 -translate-x-1/2">
@@ -821,6 +862,7 @@ export default function MatchWorkspace({
       <ChatHeadsDock matchState={matchState} onReportMessage={handleReportMessage} />
       <SpectatorChatOverlay matchState={matchState} onReportMessage={handleReportMessage} />
 
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <ReportModal

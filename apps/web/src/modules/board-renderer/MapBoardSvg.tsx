@@ -32,12 +32,35 @@ import {
 import { ARROW_COLORS, classifyArrowVisual } from "./arrows.js";
 import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
 
+export const SHOW_PROVINCE_LABELS_STORAGE_KEY = "daiviet_show_province_labels";
+
+export function loadShowProvinceLabels(defaultValue = true): boolean {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return defaultValue;
+    const raw = window.localStorage.getItem(SHOW_PROVINCE_LABELS_STORAGE_KEY);
+    if (raw === null) return defaultValue;
+    return raw !== "false";
+  } catch {
+    return defaultValue;
+  }
+}
+
+export function saveShowProvinceLabels(show: boolean): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(SHOW_PROVINCE_LABELS_STORAGE_KEY, String(show));
+  } catch {
+    // Ignore storage quota or privacy-mode failures
+  }
+}
+
 export interface MapBoardSvgHandle {
   panBy: (dx: number, dy: number) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
   toggleLegend: () => void;
+  toggleProvinceLabels: () => void;
 }
 
 export interface MapBoardSvgProps {
@@ -210,12 +233,12 @@ const TerrainLayer = memo(function TerrainLayer({ geometry }: { readonly geometr
 });
 
 const LEGEND_ITEMS: readonly { readonly color: string; readonly dashed?: boolean; readonly label: string }[] = [
-  { color: ARROW_COLORS.PRIMARY_ATTACK, label: "Tấn công chính (nét liền)" },
-  { color: ARROW_COLORS.SUPPORT_ATTACK, dashed: true, label: "Hỗ trợ / bồi lực (nét đứt)" },
-  { color: ARROW_COLORS.TRAIN_OWN, label: "Hành quân nối tàu (vào quân mình)" },
+  { color: ARROW_COLORS.PRIMARY_ATTACK, label: "Tiến công (nét liền)" },
+  { color: ARROW_COLORS.SUPPORT_ATTACK, dashed: true, label: "Hỗ trợ (nét đứt)" },
+  { color: ARROW_COLORS.TRAIN_OWN, label: "Nối quân (vào quân ta)" },
   { color: ARROW_COLORS.DEFEND, label: "Phòng thủ / Hỗ trợ thủ" },
   { color: ARROW_COLORS.RELIC_GOLD, label: "Ngựa Sắt / Ấn Cổ Loa" },
-  { color: ARROW_COLORS.CROSSBOW_PURPLE, label: "Nỏ Thần (tầm xa)" },
+  { color: ARROW_COLORS.CROSSBOW_PURPLE, label: "Nỏ Thần (bắn xa)" },
 ];
 
 export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(function MapBoardSvg(
@@ -248,6 +271,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredProvId, setHoveredProvId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [showProvinceLabels, setShowProvinceLabels] = useState(() => loadShowProvinceLabels(true));
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
@@ -288,6 +312,14 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     setLegendOpen((prev) => !prev);
   }, []);
 
+  const toggleProvinceLabels = useCallback((): void => {
+    setShowProvinceLabels((prev) => {
+      const next = !prev;
+      saveShowProvinceLabels(next);
+      return next;
+    });
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -296,8 +328,9 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       zoomOut,
       resetView,
       toggleLegend,
+      toggleProvinceLabels,
     }),
-    [panBy, zoomIn, zoomOut, resetView, toggleLegend],
+    [panBy, zoomIn, zoomOut, resetView, toggleLegend, toggleProvinceLabels],
   );
 
   useEffect(() => {
@@ -630,7 +663,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           {/* LAYER 1: Terrain (memoized static layer) */}
           <TerrainLayer geometry={geometry} />
 
-          {/* LAYER 2: Provinces (fill, borders, names, city markers, ? dynamic drops) */}
+          {/* LAYER 2: Provinces (fill, uniform border, city markers, ? dynamic drops) */}
           <g id="layer-provinces">
             {geometry.provinces.map((prov) => {
               const cityState = cityByProvince.get(prov.id);
@@ -643,12 +676,12 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
               const isCity = prov.sc !== "none";
               const isCapital = prov.sc === "capital";
               const hasDrop = dropSet.has(prov.id);
-              const hasUnit = !isPreview && unitByProvince.has(prov.id);
               const revealedRelic = cityState?.revealedRelic ?? null;
 
               return (
                 <g
                   key={prov.id}
+                  data-province-id={prov.id}
                   style={{ cursor: isPreview ? "default" : "pointer" }}
                   onMouseEnter={() => setHoveredProvId(prov.id)}
                   onMouseLeave={() => setHoveredProvId((prev) => (prev === prov.id ? null : prev))}
@@ -677,21 +710,13 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                     }
                   }}
                 >
-                  <path
-                    d={prov.pathD}
-                    fill="#f5ebd6"
-                    stroke="#6e583e"
-                    strokeWidth={1.15}
-                    strokeLinejoin="round"
-                  />
+                  <path d={prov.pathD} fill="#f5ebd6" stroke="none" />
                   {wl && (
                     <path
                       d={prov.pathD}
                       fill={wl.color}
                       fillOpacity={0.44}
-                      stroke={wl.dark}
-                      strokeWidth={isCapital ? 2.1 : 1.4}
-                      strokeLinejoin="round"
+                      stroke="none"
                     />
                   )}
                   {isCity && !wl && (
@@ -699,11 +724,17 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                       d={prov.pathD}
                       fill="#d6c5a3"
                       fillOpacity={0.55}
-                      stroke="#6e583e"
-                      strokeWidth={1.25}
-                      strokeLinejoin="round"
+                      stroke="none"
                     />
                   )}
+                  <path
+                    d={prov.pathD}
+                    fill="none"
+                    stroke="#6e583e"
+                    strokeWidth={1.15}
+                    strokeLinejoin="round"
+                    pointerEvents="none"
+                  />
                   {isCity && (
                     <g pointerEvents="none">
                       {isCapital ? (
@@ -802,7 +833,23 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                       </text>
                     </g>
                   )}
+                </g>
+              );
+            })}
+          </g>
+
+          {/* LAYER 2.5: #layer-labels (always above all provinces so names are never clipped) */}
+          {(isPreview || showProvinceLabels) && (
+            <g id="layer-labels" pointerEvents="none">
+              {geometry.provinces.map((prov) => {
+                const isCity = prov.sc !== "none";
+                const isCapital = prov.sc === "capital";
+                const hasDrop = dropSet.has(prov.id);
+                const hasUnit = !isPreview && unitByProvince.has(prov.id);
+                return (
                   <text
+                    key={`lbl-${prov.id}`}
+                    data-province-id={prov.id}
                     x={prov.cx}
                     y={
                       prov.cy +
@@ -815,16 +862,15 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                     stroke="#f5ebd6"
                     strokeWidth={2.2}
                     paintOrder="stroke"
-                    pointerEvents="none"
                   >
                     {prov.name}
                   </text>
-                </g>
-              );
-            })}
-          </g>
+                );
+              })}
+            </g>
+          )}
 
-          {/* LAYER 3: #layer-selection (always ABOVE provinces, below target fills/arrows/units) */}
+          {/* LAYER 3: #layer-selection (always ABOVE provinces/labels, below arrows/units) */}
           <g id="layer-selection" pointerEvents="none">
             {hoveredProvGeom && (
               <path
@@ -855,49 +901,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
               </>
             )}
           </g>
-
-          {/* LAYER 3.5: #layer-target-fills (above provinces, below units & arrows) */}
-          {validTargets.length > 0 && (
-            <g id="layer-target-fills" pointerEvents="none">
-              {validTargets.map((targetId) => {
-                const targetGeom = geometry.provinceById[targetId];
-                if (!targetGeom) return null;
-                const targetUnit = unitByProvince.get(targetId);
-                const isEnemy = targetUnit !== undefined && targetUnit.warlordId !== myWarlordId;
-
-                let fill = "#22c55e";
-                let fillOpacity = 0.2;
-                let stroke = "#86efac";
-
-                if (selectedAction === "DEFEND") {
-                  if (selectedRelic === "CO_LOA_SEAL") {
-                    fill = "#fbbf24";
-                    stroke = "#fde68a";
-                  } else {
-                    fill = "#38bdf8";
-                    stroke = "#7dd3fc";
-                  }
-                  fillOpacity = 0.22;
-                } else if (isEnemy) {
-                  fill = "#ef4444";
-                  fillOpacity = 0.22;
-                  stroke = "#fca5a5";
-                }
-
-                return (
-                  <path
-                    key={`tfill-${targetId}`}
-                    d={targetGeom.pathD}
-                    fill={fill}
-                    fillOpacity={fillOpacity}
-                    stroke={stroke}
-                    strokeWidth={1.6}
-                    strokeLinejoin="round"
-                  />
-                );
-              })}
-            </g>
-          )}
 
           {/* LAYER 4: Order arrows & orderIndex rank badges */}
           <g id="layer-orders" pointerEvents="none">
@@ -1058,8 +1061,8 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
               if (selectedAction === "DEFEND") {
                 const isSeal = selectedRelic === "CO_LOA_SEAL";
                 ringColor = isSeal ? "#fbbf24" : "#38bdf8";
-                dotFill = isSeal ? "#f59e0b" : "#0ea5e9";
-                dotStroke = isSeal ? "#fef3c7" : "#bae6fd";
+                dotFill = isSeal ? "#fbbf24" : "#38bdf8";
+                dotStroke = isSeal ? "#fef3c7" : "#e0f2fe";
               } else if (isEnemy) {
                 ringColor = "#ef4444";
                 dotFill = "#ef4444";
@@ -1346,7 +1349,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                 </div>
               </div>
               <div className="mt-2 text-[10px] text-slate-400">
-                • Chấm đặc: ô trống hợp lệ • Vòng tròn rỗng: quân / thành thị mục tiêu • Chấm xanh trên quân: đã có lệnh.
+                • Ô trống (chấm) • Quân/Thành (vòng) • Chấm xanh (đã có lệnh)
               </div>
             </div>
           </div>
@@ -1387,6 +1390,20 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           {!isPreview && (
             <>
               <div className="h-4 w-px bg-slate-700" />
+              <button
+                type="button"
+                onClick={toggleProvinceLabels}
+                aria-label="Bật tắt tên tỉnh trên bản đồ"
+                aria-pressed={showProvinceLabels}
+                title="Tên tỉnh (N)"
+                className={`rounded px-2 py-1 text-[11px] transition ${
+                  showProvinceLabels
+                    ? "bg-amber-500/25 text-amber-200"
+                    : "text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                Tên tỉnh <kbd className="ml-0.5 font-mono text-[9px] opacity-80">N</kbd>
+              </button>
               <button
                 type="button"
                 onClick={toggleLegend}
