@@ -18,6 +18,7 @@ import { useLobbyStore } from "../stores/lobby-store.js";
 
 export interface RoomDetailViewProps {
   readonly onLeftRoom: () => void;
+  readonly onResumeMatch?: (matchId: string) => void;
 }
 
 export const SEED_DEBOUNCE_MS = 400;
@@ -61,7 +62,7 @@ function copyTextFallback(text: string): boolean {
   }
 }
 
-export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
+export function RoomDetailView({ onLeftRoom, onResumeMatch }: RoomDetailViewProps) {
   const { user } = useAuthStore();
   const {
     currentRoom,
@@ -115,8 +116,9 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
   if (!currentRoom) return null;
 
   const isHost = user?.id === currentRoom.hostUserId;
+  const canEditConfig = isHost && currentRoom.status === "OPEN";
   const spec = MAP_SIZE_SPECS[currentRoom.config.mapSize];
-  const canStart = isHost && currentRoom.members.length >= 2 && currentRoom.status === "OPEN";
+  const canStart = canEditConfig && currentRoom.members.length >= 2;
 
   const clearSeedTimer = (): void => {
     if (seedTimerRef.current !== null) {
@@ -231,15 +233,25 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
             >
               Rời phòng
             </button>
-            {isHost && (
+            {currentRoom.status === "IN_GAME" && currentRoom.matchId && onResumeMatch ? (
               <button
                 type="button"
-                disabled={!canStart || loading}
-                onClick={() => void startMatch()}
-                className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                onClick={() => onResumeMatch(currentRoom.matchId!)}
+                className="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Bắt đầu trận ({currentRoom.members.length}/{currentRoom.config.mapSize})
+                Vào lại trận
               </button>
+            ) : (
+              isHost && (
+                <button
+                  type="button"
+                  disabled={!canStart || loading}
+                  onClick={() => void startMatch()}
+                  className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                >
+                  Bắt đầu trận ({currentRoom.members.length}/{currentRoom.config.mapSize})
+                </button>
+              )
             )}
           </div>
         </div>
@@ -287,10 +299,16 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
 
           {/* MatchConfig form */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-amber-100">Cấu hình trận đấu</h2>
-              {!isHost && (
-                <span className="text-[11px] text-slate-400">Chỉ chủ phòng chỉnh sửa</span>
+              {currentRoom.status !== "OPEN" ? (
+                <span className="text-[11px] text-amber-300">
+                  Trận đấu đã bắt đầu — không thể chỉnh cấu hình
+                </span>
+              ) : (
+                !isHost && (
+                  <span className="text-[11px] text-slate-400">Chỉ chủ phòng chỉnh sửa</span>
+                )
               )}
             </div>
 
@@ -303,7 +321,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                       key={pid}
                       type="button"
                       data-preset={pid}
-                      disabled={!isHost}
+                      disabled={!canEditConfig}
                       onClick={() => void updateRoomConfig({ preset: pid })}
                       className="rounded-md border border-slate-700 bg-slate-950 px-1 py-1.5 text-[10px] font-semibold text-amber-200 hover:border-amber-500 disabled:opacity-50"
                       title={PRESET_DEFINITIONS[pid].description}
@@ -317,7 +335,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="block">
                 <span className="mb-1 block text-slate-400">Cỡ bản đồ</span>
                 <select
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   value={currentRoom.config.mapSize}
                   onChange={(e) =>
                     patchConfig({ mapSize: Number(e.target.value) as MapSize })
@@ -335,7 +353,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                 <div className="flex gap-1">
                   <input
                     type="number"
-                    disabled={!isHost}
+                    disabled={!canEditConfig}
                     min={1}
                     value={seedInput}
                     onChange={(e) => {
@@ -359,7 +377,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   />
                   <button
                     type="button"
-                    disabled={!isHost}
+                    disabled={!canEditConfig}
                     onClick={() => void handleRandomSeed()}
                     aria-label="Tạo ngẫu nhiên mã bản đồ"
                     className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 max-lg:min-h-10 max-lg:min-w-10"
@@ -373,7 +391,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="block">
                 <span className="mb-1 block text-slate-400">Pha 1 (Lập lệnh)</span>
                 <select
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   value={currentRoom.config.phase1Duration}
                   onChange={(e) =>
                     patchConfig({ phase1Duration: e.target.value as Phase1Duration })
@@ -392,7 +410,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="block">
                 <span className="mb-1 block text-slate-400">Pha 2 (Sinh/Giải tán)</span>
                 <select
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   value={currentRoom.config.phase2Duration}
                   onChange={(e) =>
                     patchConfig({ phase2Duration: e.target.value as Phase2Duration })
@@ -414,7 +432,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                 <label className="block">
                   <span className="mb-1 block text-slate-400">Điều kiện thắng</span>
                   <select
-                    disabled={!isHost}
+                    disabled={!canEditConfig}
                     value={currentRoom.config.winCondition}
                     onChange={(e) => {
                       const next = e.target.value as WinCondition;
@@ -447,7 +465,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   </span>
                   <input
                     type="number"
-                    disabled={!isHost}
+                    disabled={!canEditConfig}
                     min={4}
                     max={spec.totalSC}
                     value={currentRoom.config.customWinThreshold ?? spec.winMajority}
@@ -462,7 +480,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="block">
                 <span className="mb-1 block text-slate-400">Bảo vật</span>
                 <select
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   value={currentRoom.config.relicMode}
                   onChange={(e) =>
                     patchConfig({ relicMode: e.target.value as RelicMode })
@@ -478,7 +496,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="block">
                 <span className="mb-1 block text-slate-400">Sinh quân</span>
                 <select
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   value={currentRoom.config.spawnMode}
                   onChange={(e) =>
                     patchConfig({ spawnMode: e.target.value as SpawnMode })
@@ -493,7 +511,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               <label className="col-span-2 flex items-center gap-2 pt-1 text-slate-300">
                 <input
                   type="checkbox"
-                  disabled={!isHost}
+                  disabled={!canEditConfig}
                   checked={currentRoom.config.anonymous}
                   onChange={(e) => patchConfig({ anonymous: e.target.checked })}
                   className="h-4 w-4 accent-amber-500"
