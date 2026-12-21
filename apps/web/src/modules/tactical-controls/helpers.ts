@@ -57,11 +57,11 @@ export function getPhaseLabel(phase: PhaseType, status: "ACTIVE" | "FINISHED" | 
   if (status === "ABORTED") return "Đã hủy";
   switch (phase) {
     case "PHASE_1_ACTION":
-      return "Pha 1: Hành động";
+      return "Pha 1 (Lập lệnh)";
     case "PHASE_2_RESOLVE":
-      return "Pha 2: Phân xử";
+      return "Pha 2 (Phân xử)";
     case "PHASE_2_BUILD_DISBAND":
-      return "Pha 2: Sinh & Giải tán";
+      return "Pha 2 (Sinh/Giải tán)";
   }
 }
 
@@ -132,6 +132,42 @@ export function pickNextUnitByTab(
   }
   const nextIdx = (idx + direction + pool.length) % pool.length;
   return pool[nextIdx] ?? null;
+}
+
+export interface ProvinceCoord {
+  readonly cx: number;
+  readonly cy: number;
+}
+
+/**
+ * Sorts valid target province IDs clockwise starting from 12 o'clock (top in screen/SVG coords).
+ * If `originId` is present in `targets` (self-defend), places it first.
+ */
+export function sortTargetsClockwise(
+  originId: string,
+  targets: readonly string[],
+  provinceById: Readonly<Record<string, ProvinceCoord | undefined>>,
+): string[] {
+  const origin = provinceById[originId];
+  if (!origin) return [...targets];
+  const hasOrigin = targets.includes(originId);
+  const others = targets.filter((id) => id !== originId);
+  others.sort((a, b) => {
+    const pa = provinceById[a];
+    const pb = provinceById[b];
+    if (!pa && !pb) return a < b ? -1 : a > b ? 1 : 0;
+    if (!pa) return 1;
+    if (!pb) return -1;
+    const angleA =
+      (Math.atan2(pa.cy - origin.cy, pa.cx - origin.cx) + Math.PI / 2 + Math.PI * 2) %
+      (Math.PI * 2);
+    const angleB =
+      (Math.atan2(pb.cy - origin.cy, pb.cx - origin.cx) + Math.PI / 2 + Math.PI * 2) %
+      (Math.PI * 2);
+    if (Math.abs(angleA - angleB) > 1e-6) return angleA - angleB;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  return hasOrigin ? [originId, ...others] : others;
 }
 
 export interface RelicOptionAvailability {

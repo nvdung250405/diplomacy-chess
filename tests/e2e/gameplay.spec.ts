@@ -75,7 +75,14 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await publicInputA.focus();
 
     const firstProvinceGroup = pageA.locator("#layer-provinces > g").first();
-    const provinceName = (await firstProvinceGroup.locator("text").last().textContent())?.trim() ?? "";
+    const firstProvinceId = await firstProvinceGroup.getAttribute("data-province-id");
+    expect(firstProvinceId).toBeTruthy();
+    const provinceName =
+      (
+        await pageA
+          .locator(`#layer-labels text[data-province-id="${firstProvinceId}"]`)
+          .textContent()
+      )?.trim() ?? "";
     expect(provinceName.length).toBeGreaterThan(0);
 
     await firstProvinceGroup.locator("path").first().click({ modifiers: ["Shift"], force: true });

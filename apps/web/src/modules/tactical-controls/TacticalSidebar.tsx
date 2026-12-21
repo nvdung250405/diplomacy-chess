@@ -81,7 +81,7 @@ export function TacticalSidebar({
 
           {draftOrders.length === 0 ? (
             <p className="py-1.5 text-[11px] text-slate-400">
-              Chọn quân ta trên bản đồ hoặc nhấn <kbd className="font-mono text-amber-200">Tab</kbd> để lập lệnh. Quân chưa có lệnh mặc định Tự thủ.
+              Chọn quân hoặc nhấn <kbd className="font-mono text-amber-200">Tab</kbd> (mặc định Tự thủ).
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -237,7 +237,7 @@ export function TacticalSidebar({
           ) : (
             <div className="rounded-lg border border-rose-600/70 bg-rose-950/60 p-2.5">
               <p className="mb-2 text-[11px] text-rose-100">
-                Xác nhận đầu hàng? Toàn bộ quân bị xóa và bạn trở thành Khán giả.
+                Chấp nhận đầu hàng? (Quân bị xóa, chuyển sang Khán giả)
               </p>
               <div className="flex gap-2">
                 <button

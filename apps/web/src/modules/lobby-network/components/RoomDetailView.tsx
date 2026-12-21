@@ -11,6 +11,7 @@ import {
   type WinCondition,
 } from "@diplomacy-chess/game-core";
 import { useEffect, useRef, useState } from "react";
+import { RulesModal } from "../../../components/RulesModal.js";
 import { MapBoardSvg } from "../../board-renderer/index.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useLobbyStore } from "../stores/lobby-store.js";
@@ -75,6 +76,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
   } = useLobbyStore();
 
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [seedInput, setSeedInput] = useState(() => (currentRoom ? String(currentRoom.mapSeed) : ""));
   const seedTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -215,6 +217,13 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-slate-700"
+            >
+              Luật chơi
+            </button>
             <button
               type="button"
               onClick={() => void handleLeave()}
@@ -362,7 +371,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-slate-400">Pha 1 (Hành động)</span>
+                <span className="mb-1 block text-slate-400">Pha 1 (Lập lệnh)</span>
                 <select
                   disabled={!isHost}
                   value={currentRoom.config.phase1Duration}
@@ -397,31 +406,44 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                 </select>
               </label>
 
-              <label className="block">
-                <span className="mb-1 block text-slate-400">Điều kiện thắng</span>
-                <select
-                  disabled={!isHost}
-                  value={currentRoom.config.winCondition}
-                  onChange={(e) => {
-                    const next = e.target.value as WinCondition;
-                    patchConfig({
-                      winCondition: next,
-                      customWinThreshold: next === "CUSTOM" ? spec.winMajority : null,
-                    });
-                  }}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
-                >
-                  <option value="MAJORITY_50_PLUS_1">Quá bán ({spec.winMajority})</option>
-                  <option value="SIXTY_PERCENT">60% ({spec.winSixtyPercent})</option>
-                  <option value="CUSTOM">Tùy chỉnh</option>
-                  <option value="ELIMINATION">Loại hết</option>
-                </select>
-              </label>
+              <div
+                className={
+                  currentRoom.config.winCondition === "CUSTOM" ? "block" : "col-span-2 block"
+                }
+              >
+                <label className="block">
+                  <span className="mb-1 block text-slate-400">Điều kiện thắng</span>
+                  <select
+                    disabled={!isHost}
+                    value={currentRoom.config.winCondition}
+                    onChange={(e) => {
+                      const next = e.target.value as WinCondition;
+                      patchConfig({
+                        winCondition: next,
+                        customWinThreshold: next === "CUSTOM" ? spec.winMajority : null,
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                  >
+                    <option value="MAJORITY_50_PLUS_1">
+                      Chiếm {spec.winMajority}/{spec.totalSC} Thành (Quá bán)
+                    </option>
+                    <option value="SIXTY_PERCENT">
+                      Chiếm {spec.winSixtyPercent}/{spec.totalSC} Thành (60%)
+                    </option>
+                    <option value="CUSTOM">Tùy chỉnh số Thành</option>
+                    <option value="ELIMINATION">Loại hết đối thủ</option>
+                  </select>
+                </label>
+                <p className="mt-1 text-[10px] text-slate-400">
+                  Thành = ô có ■ (Thành thị) hoặc ★ (Thủ đô).
+                </p>
+              </div>
 
               {currentRoom.config.winCondition === "CUSTOM" && (
                 <label className="block">
                   <span className="mb-1 block text-slate-400">
-                    Mốc thắng (4..{spec.totalSC})
+                    Mốc thắng (4–{spec.totalSC} Thành)
                   </span>
                   <input
                     type="number"
@@ -438,7 +460,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
               )}
 
               <label className="block">
-                <span className="mb-1 block text-slate-400">Chế độ Bảo vật</span>
+                <span className="mb-1 block text-slate-400">Bảo vật</span>
                 <select
                   disabled={!isHost}
                   value={currentRoom.config.relicMode}
@@ -447,7 +469,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   }
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
                 >
-                  <option value="FULL">Đầy đủ (Thành thị + ?)</option>
+                  <option value="FULL">Đầy đủ (Thành + ?)</option>
                   <option value="CITY_ONLY">Chỉ Thành thị</option>
                   <option value="OFF">Tắt (Cổ điển)</option>
                 </select>
@@ -463,8 +485,8 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   }
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
                 >
-                  <option value="HOME_CITIES_ONLY">3 Thành thị quê nhà</option>
-                  <option value="ALL_EMPTY_CITIES">Mọi Thành thị trống</option>
+                  <option value="HOME_CITIES_ONLY">3 Thành quê nhà</option>
+                  <option value="ALL_EMPTY_CITIES">Mọi Thành trống</option>
                 </select>
               </label>
 
@@ -476,7 +498,7 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
                   onChange={(e) => patchConfig({ anonymous: e.target.checked })}
                   className="h-4 w-4 accent-amber-500"
                 />
-                <span>Chế độ Ẩn danh (chỉ lộ tên thật sau khi trận kết thúc)</span>
+                <span>Chế độ Ẩn danh (lộ tên sau trận)</span>
               </label>
             </div>
           </div>
@@ -524,6 +546,8 @@ export function RoomDetailView({ onLeftRoom }: RoomDetailViewProps) {
           </div>
         </div>
       </main>
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

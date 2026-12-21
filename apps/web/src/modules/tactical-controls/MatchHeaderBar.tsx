@@ -1,7 +1,28 @@
-import { WARLORD_MAP, type PlayerScopedMatchState } from "@diplomacy-chess/game-core";
+import {
+  WARLORD_MAP,
+  type Phase1Duration,
+  type Phase2Duration,
+  type PlayerScopedMatchState,
+} from "@diplomacy-chess/game-core";
 import { useEffect, useState } from "react";
 import type { ConnectionStatus } from "../lobby-network/socket-client.js";
 import { formatCountdown, getPhaseLabel, getRemainingSeconds } from "./helpers.js";
+
+const PHASE1_TOTAL_SECONDS: Readonly<Record<Phase1Duration, number | null>> = {
+  "90S": 90,
+  "3M": 180,
+  "5M": 300,
+  "10M": 600,
+  "15M": 900,
+  UNLIMITED: null,
+};
+
+const PHASE2_TOTAL_SECONDS: Readonly<Record<Phase2Duration, number>> = {
+  "20S": 20,
+  "30S": 30,
+  "45S": 45,
+  "60S": 60,
+};
 
 export interface MatchHeaderBarProps {
   readonly matchState: PlayerScopedMatchState;
@@ -10,9 +31,11 @@ export interface MatchHeaderBarProps {
   readonly draftCount?: number;
   readonly drawerOpen?: boolean;
   readonly replayOpen?: boolean;
+  readonly rulesOpen?: boolean;
   readonly shortcutsOpen?: boolean;
   readonly onToggleDrawer?: () => void;
   readonly onToggleReplay?: () => void;
+  readonly onToggleRules?: () => void;
   readonly onToggleShortcuts?: () => void;
   readonly onBackToLobby: () => void;
 }
@@ -24,9 +47,11 @@ export function MatchHeaderBar({
   draftCount = 0,
   drawerOpen = false,
   replayOpen = false,
+  rulesOpen = false,
   shortcutsOpen = false,
   onToggleDrawer,
   onToggleReplay,
+  onToggleRules,
   onToggleShortcuts,
   onBackToLobby,
 }: MatchHeaderBarProps) {
@@ -42,6 +67,30 @@ export function MatchHeaderBar({
   const timerUrgent = remainingSec !== null && remainingSec < 30;
   const myWarlord = matchState.myWarlordId ? WARLORD_MAP[matchState.myWarlordId] : null;
   const stalemateWarning = matchState.config.antiStalemateEnabled && matchState.stalemateCounter >= 8;
+
+  const totalPhaseSec =
+    matchState.matchStatus !== "ACTIVE" || matchState.phaseEndsAt === null
+      ? null
+      : matchState.currentPhase === "PHASE_1_ACTION"
+        ? PHASE1_TOTAL_SECONDS[matchState.config.phase1Duration]
+        : matchState.currentPhase === "PHASE_2_BUILD_DISBAND"
+          ? PHASE2_TOTAL_SECONDS[matchState.config.phase2Duration]
+          : null;
+
+  const progressPct = (() => {
+    if (totalPhaseSec === null || matchState.phaseEndsAt === null) return null;
+    const endMs = Date.parse(matchState.phaseEndsAt);
+    if (!Number.isFinite(endMs)) return null;
+    const remMs = Math.max(0, endMs - (nowMs + clockOffsetMs));
+    return Math.min(100, Math.max(0, (remMs / (totalPhaseSec * 1000)) * 100));
+  })();
+
+  const progressColor =
+    remainingSec !== null && remainingSec <= 15
+      ? "#ef4444"
+      : remainingSec !== null && remainingSec <= 30
+        ? "#f97316"
+        : "#f59e0b";
 
   return (
     <header className="absolute top-0 inset-x-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-amber-900/40 bg-slate-950/85 px-3 text-xs backdrop-blur-md">
@@ -178,6 +227,27 @@ export function MatchHeaderBar({
           </button>
         )}
 
+        {onToggleRules && (
+          <button
+            type="button"
+            aria-label="Mở luật chơi"
+            aria-pressed={rulesOpen}
+            onClick={onToggleRules}
+            title="Luật chơi (R)"
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+              rulesOpen
+                ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
+            }`}
+          >
+            <span className="hidden sm:inline">Luật chơi</span>
+            <span className="sm:hidden">Luật</span>
+            <kbd className="hidden rounded border border-slate-600 bg-slate-800 px-1 font-mono text-[9px] text-slate-300 sm:inline">
+              R
+            </kbd>
+          </button>
+        )}
+
         {onToggleShortcuts && (
           <button
             type="button"
@@ -195,6 +265,22 @@ export function MatchHeaderBar({
           </button>
         )}
       </div>
+
+      {/* TFT-style Countdown Progress Bar along bottom edge of Top Bar */}
+      {progressPct !== null && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-slate-900/60"
+        >
+          <div
+            className="h-full transition-[width,background-color] duration-500 ease-linear"
+            style={{
+              width: `${progressPct.toFixed(1)}%`,
+              backgroundColor: progressColor,
+            }}
+          />
+        </div>
+      )}
     </header>
   );
 }

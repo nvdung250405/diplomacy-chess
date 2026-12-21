@@ -4,6 +4,7 @@ import {
   type PresetId,
 } from "@diplomacy-chess/game-core";
 import { useEffect, useState, type FormEvent } from "react";
+import { RulesModal } from "../../../components/RulesModal.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useLobbyStore } from "../stores/lobby-store.js";
 import { MatchHistoryPanel } from "./MatchHistoryPanel.js";
@@ -37,6 +38,7 @@ export function LobbyView({
   } = useLobbyStore();
 
   const [joinCode, setJoinCode] = useState("");
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   useEffect(() => {
     void loadPresets();
@@ -81,6 +83,13 @@ export function LobbyView({
             <h1 className="text-lg font-bold text-amber-50">Sảnh chờ Loạn 12 Sứ Quân</h1>
           </div>
           <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 font-medium text-amber-200 hover:bg-slate-700"
+            >
+              Luật chơi
+            </button>
             <span className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-slate-200">
               {user?.username} {user?.isGuest ? "(Guest)" : ""}
             </span>
@@ -219,7 +228,7 @@ export function LobbyView({
           <div className="rounded-2xl border border-amber-800/40 bg-slate-900/70 p-5">
             <h2 className="mb-1 text-base font-bold text-amber-100">Tạo phòng mới theo Preset</h2>
             <p className="mb-4 text-xs text-slate-400">
-              Chọn nhanh 1 trong 4 bộ luật chuẩn; Chủ phòng vẫn tùy chỉnh chi tiết được trong phòng.
+              Chọn nhanh 1 bộ luật (tùy chỉnh thêm được trong phòng).
             </p>
             <div className="space-y-3">
               {presetList.map((preset) => (
@@ -245,6 +254,8 @@ export function LobbyView({
           </div>
         </section>
       </main>
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }
