@@ -1,34 +1,29 @@
 ---
 trigger: glob
 globs: "packages/**/*.ts, apps/**/*.{ts,tsx}"
-description: Ranh giới 15 module (game-core pure TS, RelicPluginHooks inversion, match-runtime Ports & Adapters, web isolation).
+description: Ranh giới bất biến giữa packages/game-core, apps/server và apps/web; cấm circular dependency.
 ---
 
-# 01 — Architecture Boundaries (15 Modules)
+# 01 — Architecture Boundaries
 
-Tuân thủ tuyệt đối sơ đồ phụ thuộc trong `docs/architecture.md` (Mục 1.2 & 1.3), không tạo circular dependency.
+Sơ đồ module chi tiết xem tại `docs/architecture.md`. Không tạo phụ thuộc vòng tròn ở bất kỳ tầng nào.
 
-## 1. `packages/game-core` (5 modules — Pure TypeScript + Zod)
+## 1. Lõi nghiệp vụ thuần khiết (`packages/game-core`)
 
-- **Cấm tuyệt đối** mọi phụ thuộc I/O, DB, mạng, DOM hoặc Node built-ins (`node:*`, `fs`, `path`, `crypto`, `fastify`, `socket.io`, `pg`, `drizzle-orm`, `react`, `react-dom`).
-- **Cấm** gọi `Date.now()` hoặc `Math.random()` trực tiếp trong lõi xử lý; mọi timestamp `now` và bộ sinh số ngẫu nhiên theo `seed` phải truyền qua tham số để đảm bảo tính tất định 100%.
-- **Plugin Inversion cho `relic-system`:**
-  - Interface `RelicPluginHooks` (`validatePath`, `computeStrength`, `postResolve`) đặt trong `src/contracts/`.
-  - `src/rules-engine/` **chỉ** phụ thuộc vào `RelicPluginHooks` từ `contracts`, tuyệt đối **không** import từ `../relic-system/*`.
-  - `src/relic-system/` triển khai `FullRelicPlugin` và `NoOpRelicPlugin` (cho chế độ `CLASSIC`), inject lúc khởi tạo trận.
+- Chỉ dùng TypeScript thuần và thư viện validate schema; **cấm** mọi phụ thuộc I/O, cơ sở dữ liệu, mạng, DOM, UI framework hoặc Node built-ins.
+- Bảo đảm tính **tất định**: cấm đọc thời gian thực hoặc sinh số ngẫu nhiên trực tiếp trong lõi; mọi nguồn thời gian, seed/RNG và phép so sánh sắp xếp phải tất định qua tham số hoặc comparator chuẩn.
 
-## 2. `apps/server` (6 modules — Ports & Adapters)
+## 2. Dependency Inversion cho phần mở rộng
 
-Các module nghiệp vụ ở `apps/server/src/modules/`: `auth`, `lobby`, `match-runtime`, `diplomacy-chat`, `persistence-replay`, `moderation`.
+- Giao diện hợp đồng của các cơ chế mở rộng phải đặt ở tầng contract nội bộ trong `packages/game-core`.
+- Phần lõi chỉ phụ thuộc vào interface hợp đồng đó, không import trực tiếp module cài đặt cụ thể; việc chọn chiến lược cài đặt được inject từ ngoài lúc khởi tạo.
 
-- **`match-runtime` tuân thủ Ports & Adapters:**
-  - Chỉ giao tiếp với hạ tầng bên ngoài qua các Port interface (`MatchRepository`, `MatchEventBroadcaster`, `Clock`, `ChatMatchHook`).
-  - `persistence-replay` đóng vai trò Adapter cài đặt `MatchRepository`; `diplomacy-chat` đóng vai trò Adapter cài đặt `ChatMatchHook`.
-  - Nhờ tách Port, toàn bộ State Machine và Timer trong `match-runtime` phải unit test được hoàn toàn trong RAM mà không cần PostgreSQL hay Socket thật.
+## 3. Ports & Adapters phía backend (`apps/server`)
 
-## 3. `apps/web` (4 modules — Frontend)
+- Logic điều phối runtime chỉ giao tiếp với hạ tầng (lưu trữ, phát sự kiện, đồng hồ, dịch vụ phụ trợ) thông qua các Port interface.
+- Mọi thành phần runtime phải kiểm thử được hoàn toàn trong RAM bằng Adapter giả/in-memory mà không cần kết nối DB hay socket thật, đồng thời giữ đồng bộ hành vi với Adapter production.
 
-Các module ở `apps/web/src/modules/`: `board-renderer`, `tactical-controls`, `chat-overlay`, `lobby-network`.
+## 4. Cách ly frontend (`apps/web`)
 
-- **Cấm** import bất kỳ file hoặc type nào từ `@diplomacy-chess/server` hay `apps/server`.
-- Frontend và Backend dùng chung đường dẫn kiểm tra nước đi (`validatePath`) và các schema/type hợp đồng từ `@diplomacy-chess/game-core`.
+- **Cấm** import bất kỳ code hoặc type nào từ `apps/server`.
+- Dùng chung schema, type hợp đồng và hàm kiểm tra luật từ `packages/game-core` để đồng bộ tuyệt đối giữa client và server.
