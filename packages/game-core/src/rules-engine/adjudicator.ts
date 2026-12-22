@@ -524,8 +524,45 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   for (const origin of finalBlockedDomino) {
     finalSelectedMoving.delete(origin);
   }
-  // Silence unused variable if winner map used only for inspection
-  void finalTileWinner;
+
+  // Overwhelm on empty tiles: when a tile is empty at resolution time (either
+  // started empty or its starting unit successfully left) and a single warlord
+  // uniquely wins the tile, destroy the vanguard unit (smallest orderIndex,
+  // tie-broken by compareAscii(origin)) of every losing faction that mounted a
+  // valid moving attack (MELEE or RAID, not edge-bounced) against that tile.
+  for (const pid of allProvinceIds) {
+    const startOwner = startUnitOwner.get(pid);
+    const isEmptyAtResolution = startOwner === undefined || finalSelectedMoving.has(pid);
+    if (!isEmptyAtResolution) continue;
+
+    const winner = finalTileWinner.get(pid) ?? null;
+    if (winner === null) continue;
+
+    const losingAttackersByWarlord = new Map<WarlordId, NormalizedOrder[]>();
+    for (const norm of allNormOrders) {
+      if (norm.warlordId === winner) continue;
+      if (norm.effectiveOrder.targetProvinceId !== pid) continue;
+      if ((norm.kind !== "MELEE" && norm.kind !== "RAID") || !norm.isOffensiveAttack) continue;
+      if (norm.bouncedEdge) continue;
+
+      const list = losingAttackersByWarlord.get(norm.warlordId) ?? [];
+      list.push(norm);
+      losingAttackersByWarlord.set(norm.warlordId, list);
+    }
+
+    for (const list of losingAttackersByWarlord.values()) {
+      list.sort((a, b) => {
+        if (a.effectiveOrder.orderIndex !== b.effectiveOrder.orderIndex) {
+          return a.effectiveOrder.orderIndex - b.effectiveOrder.orderIndex;
+        }
+        return compareAscii(a.origin, b.origin);
+      });
+      const vanguard = list[0];
+      if (vanguard) {
+        finalDestroyedOrigins.add(vanguard.origin);
+      }
+    }
+  }
 
   // =========================================================================
   // STEP 6: SINGLE ATOMIC STATE UPDATE

@@ -5,17 +5,17 @@ export interface KeyboardShortcutsModalProps {
   readonly onClose: () => void;
 }
 
-interface ShortcutRow {
+export interface ShortcutRow {
   readonly keys: readonly string[];
   readonly description: string;
 }
 
-interface ShortcutGroup {
+export interface ShortcutGroup {
   readonly title: string;
   readonly rows: readonly ShortcutRow[];
 }
 
-const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "Bản đồ",
     rows: [
@@ -23,7 +23,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["+", "−"], description: "Phóng to / Thu nhỏ" },
       { keys: ["0", "F"], description: "Vừa khung bản đồ" },
       { keys: ["N"], description: "Bật / tắt tên tỉnh" },
-      { keys: ["L"], description: "Bật / tắt chú giải màu" },
+      { keys: ["L"], description: "Mở Hiển thị / Chú giải màu" },
       { keys: ["Shift + Click"], description: "Chèn [Tên Tỉnh] vào chat" },
     ],
   },
@@ -44,13 +44,14 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "Vòng đấu & Giao diện",
     rows: [
       { keys: ["Space", "Ctrl + Enter"], description: "Khóa / Mở khóa lệnh" },
-      { keys: ["O"], description: "Mở / đóng bảng Chiến thuật" },
+      { keys: ["O"], description: "Ẩn / hiện Tactical Rail" },
+      { keys: ["M"], description: "Mở / đóng Cài đặt trận đấu (⚙)" },
       { keys: ["V"], description: "Bật / tắt kết quả vòng trước" },
-      { keys: ["H"], description: "Bật / tắt Replay" },
-      { keys: ["R"], description: "Mở / đóng Luật chơi" },
+      { keys: ["H"], description: "Bật / tắt thanh Replay" },
+      { keys: ["R"], description: "Mở Cài đặt → Luật chơi" },
       { keys: ["Enter"], description: "Mở Chat Tổng (khi rảnh)" },
-      { keys: ["?"], description: "Mở / đóng bảng phím tắt" },
-      { keys: ["Esc"], description: "Đóng bảng nổi / hủy chọn" },
+      { keys: ["?"], description: "Mở Cài đặt → Phím tắt" },
+      { keys: ["Esc"], description: "Đóng hộp thoại / hủy chọn" },
     ],
   },
 ];

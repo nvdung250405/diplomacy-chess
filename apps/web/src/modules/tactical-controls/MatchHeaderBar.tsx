@@ -28,15 +28,12 @@ export interface MatchHeaderBarProps {
   readonly matchState: PlayerScopedMatchState;
   readonly clockOffsetMs: number;
   readonly connectionStatus?: ConnectionStatus;
-  readonly draftCount?: number;
+  readonly myCityCount?: number;
+  readonly myUnitCount?: number;
   readonly drawerOpen?: boolean;
-  readonly replayOpen?: boolean;
-  readonly rulesOpen?: boolean;
-  readonly shortcutsOpen?: boolean;
+  readonly settingsOpen?: boolean;
   readonly onToggleDrawer?: () => void;
-  readonly onToggleReplay?: () => void;
-  readonly onToggleRules?: () => void;
-  readonly onToggleShortcuts?: () => void;
+  readonly onToggleSettings?: () => void;
   readonly onBackToLobby: () => void;
 }
 
@@ -44,15 +41,12 @@ export function MatchHeaderBar({
   matchState,
   clockOffsetMs,
   connectionStatus = "connected",
-  draftCount = 0,
+  myCityCount = 0,
+  myUnitCount = 0,
   drawerOpen = false,
-  replayOpen = false,
-  rulesOpen = false,
-  shortcutsOpen = false,
+  settingsOpen = false,
   onToggleDrawer,
-  onToggleReplay,
-  onToggleRules,
-  onToggleShortcuts,
+  onToggleSettings,
   onBackToLobby,
 }: MatchHeaderBarProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -159,11 +153,11 @@ export function MatchHeaderBar({
         </div>
       </div>
 
-      {/* Right: Warlord badge + Drawer, Replay, Shortcuts */}
+      {/* Right: Warlord badge + Settings (⚙) + compact Tactical Rail toggle */}
       <div className="flex shrink-0 items-center gap-1.5">
         {matchState.viewerRole === "PLAYER" && myWarlord ? (
           <div
-            className="hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold text-white xl:flex"
+            className="hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold text-white md:flex"
             style={{
               backgroundColor: `${myWarlord.color}33`,
               borderColor: myWarlord.color,
@@ -173,95 +167,49 @@ export function MatchHeaderBar({
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: myWarlord.color }}
             />
-            {myWarlord.name}
+            <span className="hidden lg:inline">{myWarlord.name}</span>
+            <span className="font-mono text-[10px] text-amber-200">
+              {myCityCount}■ {myUnitCount}⚔
+            </span>
           </div>
         ) : (
-          <div className="hidden rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 font-semibold text-slate-300 xl:block">
+          <div className="hidden rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 font-semibold text-slate-300 md:block">
             👁 Khán giả
           </div>
+        )}
+
+        {onToggleSettings && (
+          <button
+            type="button"
+            aria-label="Mở cài đặt và tiện ích trận đấu"
+            aria-pressed={settingsOpen}
+            onClick={onToggleSettings}
+            title="Cài đặt, Chú giải, Replay & Luật chơi (M)"
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+              settingsOpen
+                ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
+            }`}
+          >
+            <span aria-hidden="true">⚙</span>
+            <span className="hidden sm:inline">Cài đặt</span>
+          </button>
         )}
 
         {onToggleDrawer && (
           <button
             type="button"
-            aria-label="Mở bảng chiến thuật và sứ quân"
+            aria-label="Ẩn/hiện bảng chiến thuật"
             aria-pressed={drawerOpen}
             onClick={onToggleDrawer}
-            title="Bảng chiến thuật & sứ quân (O)"
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition ${
+            title="Ẩn/hiện bảng chiến thuật (O)"
+            className={`flex h-7 w-7 items-center justify-center rounded-lg border font-mono text-[11px] font-bold transition ${
               drawerOpen
                 ? "border-amber-400 bg-amber-500/20 text-amber-200"
                 : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
             }`}
           >
-            <span>Chiến thuật</span>
-            {draftCount > 0 && (
-              <span className="rounded bg-amber-500/25 px-1 font-mono text-[10px] text-amber-300">
-                {draftCount}
-              </span>
-            )}
-            <kbd className="hidden rounded border border-slate-600 bg-slate-800 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              O
-            </kbd>
-          </button>
-        )}
-
-        {matchState.lastRoundResolution && onToggleReplay && (
-          <button
-            type="button"
-            aria-label="Duyệt Replay các vòng trước"
-            aria-pressed={replayOpen}
-            onClick={onToggleReplay}
-            title="Replay các vòng trước (H)"
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
-              replayOpen
-                ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <span className="hidden sm:inline">Replay</span>
-            <span className="sm:hidden">⟲</span>
-            <kbd className="hidden rounded border border-slate-600 bg-slate-800 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              H
-            </kbd>
-          </button>
-        )}
-
-        {onToggleRules && (
-          <button
-            type="button"
-            aria-label="Mở luật chơi"
-            aria-pressed={rulesOpen}
-            onClick={onToggleRules}
-            title="Luật chơi (R)"
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
-              rulesOpen
-                ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <span className="hidden sm:inline">Luật chơi</span>
-            <span className="sm:hidden">Luật</span>
-            <kbd className="hidden rounded border border-slate-600 bg-slate-800 px-1 font-mono text-[9px] text-slate-300 sm:inline">
-              R
-            </kbd>
-          </button>
-        )}
-
-        {onToggleShortcuts && (
-          <button
-            type="button"
-            aria-label="Xem bảng phím tắt"
-            aria-pressed={shortcutsOpen}
-            onClick={onToggleShortcuts}
-            title="Bảng phím tắt (?)"
-            className={`flex h-7 w-7 items-center justify-center rounded-lg border font-mono font-bold transition ${
-              shortcutsOpen
-                ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            ?
+            ◫
           </button>
         )}
       </div>
