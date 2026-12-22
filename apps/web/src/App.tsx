@@ -58,6 +58,7 @@ export function App() {
     startedMatchId,
     error: lobbyError,
     openRoom,
+    clearCurrentRoom,
     clearStartedMatchId,
     clearError: clearLobbyError,
     bindSocketEvents: bindLobbySocket,
@@ -67,6 +68,7 @@ export function App() {
       startedMatchId: s.startedMatchId,
       error: s.error,
       openRoom: s.openRoom,
+      clearCurrentRoom: s.clearCurrentRoom,
       clearStartedMatchId: s.clearStartedMatchId,
       clearError: s.clearError,
       bindSocketEvents: s.bindSocketEvents,
@@ -143,8 +145,11 @@ export function App() {
         resetChat();
         leaveMatch();
       }
+      if (useLobbyStore.getState().currentRoom) {
+        clearCurrentRoom();
+      }
     }
-  }, [enterMatch, leaveMatch, openRoom, resetChat]);
+  }, [clearCurrentRoom, enterMatch, leaveMatch, openRoom, resetChat]);
 
   // Restore hash route on auth hydration and sync on browser Back/Forward
   useEffect(() => {
@@ -213,12 +218,14 @@ export function App() {
     setReplayMatchId(null);
     resetChat();
     leaveMatch();
+    clearCurrentRoom();
     setHash("/");
   };
 
   const openFullReplay = (id: string): void => {
     resetChat();
     leaveMatch();
+    clearCurrentRoom();
     setReplayMatchId(id);
     setHash(`/replay/${id}`);
   };
@@ -269,7 +276,10 @@ export function App() {
           />
         </Suspense>
       ) : currentRoom ? (
-        <RoomDetailView onLeftRoom={() => setHash("/")} />
+        <RoomDetailView
+          onLeftRoom={() => setHash("/")}
+          onResumeMatch={resumeMatch}
+        />
       ) : (
         <LobbyView
           onOpenUpgradeModal={() => setUpgradeOpen(true)}

@@ -57,6 +57,15 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
     await expect(pageB.locator("#layer-provinces path").first()).toBeVisible();
 
+    // 4a. Returning to lobby via "← Sảnh" goes to LobbyView (not stale RoomDetailView) and resuming works
+    await pageA.getByRole("button", { name: "← Sảnh" }).click();
+    await expect(pageA.getByText("Sảnh chờ Loạn 12 Sứ Quân")).toBeVisible();
+    await expect(pageA.getByText(/Xem trước bản đồ/)).toBeHidden();
+    await expect(pageA).toHaveURL(/#\/$/);
+    await pageA.getByRole("button", { name: "Vào lại trận" }).first().click();
+    await expect(pageA.getByRole("button", { name: "Khóa lệnh vòng 1" })).toBeVisible();
+    await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+
     // 4b. Verify keyboard shortcuts modal ('?' / Esc) and tactical drawer ('O')
     await pageA.keyboard.press("?");
     await expect(pageA.getByRole("dialog", { name: /Bảng phím tắt/ })).toBeVisible();
