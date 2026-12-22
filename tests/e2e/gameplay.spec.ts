@@ -131,8 +131,18 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     // Player B receives the private channel and message immediately
     await expect(pageB.getByText("Mật đàm staging ok")).toBeVisible();
 
-    // 7. Early lock by both players resolves round 1 immediately -> straight to round 2 PHASE_1_ACTION
-    await pageA.getByRole("button", { name: "Khóa lệnh vòng 1" }).click();
+    // 7. Verify 2-state Lock/Unlock button toggle, then early lock both players -> straight to round 2 PHASE_1_ACTION
+    const lockBtnA = pageA.getByRole("button", { name: "Khóa lệnh vòng 1" });
+    await lockBtnA.click();
+    const unlockBtnA = pageA.getByRole("button", { name: /Mở khóa lệnh/ });
+    await expect(unlockBtnA).toBeVisible();
+    await expect(unlockBtnA).toHaveAttribute("aria-pressed", "true");
+    await unlockBtnA.click();
+    await expect(lockBtnA).toBeVisible();
+    await expect(lockBtnA).toHaveAttribute("aria-pressed", "false");
+
+    await lockBtnA.click();
+    await expect(unlockBtnA).toBeVisible();
     await pageB.getByRole("button", { name: "Khóa lệnh vòng 1" }).click();
 
     await Promise.all([

@@ -10,6 +10,7 @@ import {
 } from "./modules/lobby-network/socket-client.js";
 import { resolveSeedUpdate } from "./modules/lobby-network/components/RoomDetailView.js";
 import { useLobbyStore } from "./modules/lobby-network/stores/lobby-store.js";
+import { applyIncomingMatchState } from "./modules/lobby-network/stores/match-store.js";
 import type { AuthResponse, ChatMessageView, RoomDetail } from "./modules/lobby-network/types.js";
 
 function createFakeSocket() {
@@ -390,5 +391,66 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect(useLobbyStore.getState().previewKey).toBeNull();
     expect(useLobbyStore.getState().previewError).toBeNull();
     expect(useLobbyStore.getState().error).toBeNull();
+  });
+
+  it("resets selectedUnitProvinceId, selectedRelic, buildSelection, and buildSubmittedRound on phase/round change", () => {
+    const baseScoped = {
+      matchId: "m-1",
+      roomCode: "ROOM1",
+      matchStatus: "ACTIVE" as const,
+      currentRound: 1,
+      currentPhase: "PHASE_2_BUILD_DISBAND" as const,
+      phaseEndsAt: null,
+      serverTime: new Date().toISOString(),
+      mapMeta: { mapSize: 5 as const, generatorVersion: "2.5.0", mapSeed: 101 },
+      config: resolveMatchConfig("BLITZ"),
+      viewerRole: "PLAYER" as const,
+      myWarlordId: "DINH_BO_LINH" as const,
+      myOrders: [],
+      myOrdersLocked: false,
+      myRelicBag: [],
+      myPendingBuildDelta: 1,
+      myPendingBuildProvinces: [],
+      units: [],
+      cities: [],
+      dynamicRelicDrops: [],
+      factions: [],
+      lockProgress: { lockedCount: 0, activeCount: 2 },
+      stalemateCounter: 0,
+      drawVoteStatus: { activeProposal: false, yesVotes: 0, requiredVotes: 2, myVote: null },
+      lastRoundResolution: null,
+      chatChannels: [],
+    };
+
+    const prev = {
+      matchState: baseScoped,
+      buildSelection: ["p1"],
+      buildSubmittedRound: 1,
+      selectedUnitProvinceId: "p1",
+      selectedRelic: "IRON_HORSE" as const,
+    };
+
+    // Same round & phase preserves UI selection state
+    const sameRes = applyIncomingMatchState(prev, {
+      ...baseScoped,
+      serverTime: new Date().toISOString(),
+    });
+    expect(sameRes.buildSelection).toEqual(["p1"]);
+    expect(sameRes.buildSubmittedRound).toBe(1);
+    expect(sameRes.selectedUnitProvinceId).toBe("p1");
+    expect(sameRes.selectedRelic).toBe("IRON_HORSE");
+
+    // Transitioning PHASE_2_BUILD_DISBAND -> PHASE_1_ACTION Round 2 resets everything
+    const nextRes = applyIncomingMatchState(prev, {
+      ...baseScoped,
+      currentRound: 2,
+      currentPhase: "PHASE_1_ACTION",
+      myPendingBuildDelta: 0,
+      serverTime: new Date().toISOString(),
+    });
+    expect(nextRes.buildSelection).toEqual([]);
+    expect(nextRes.buildSubmittedRound).toBeNull();
+    expect(nextRes.selectedUnitProvinceId).toBeNull();
+    expect(nextRes.selectedRelic).toBeNull();
   });
 });

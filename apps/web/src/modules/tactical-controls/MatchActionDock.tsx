@@ -10,6 +10,7 @@ export interface MatchActionDockProps {
   readonly matchState: PlayerScopedMatchState;
   readonly coreState: CoreGameState;
   readonly buildSelection: readonly string[];
+  readonly buildSubmitted?: boolean;
   readonly draftOrderCount: number;
   readonly myUnitCount: number;
   readonly isHost: boolean;
@@ -28,6 +29,7 @@ export function MatchActionDock({
   matchState,
   coreState,
   buildSelection,
+  buildSubmitted = false,
   draftOrderCount,
   myUnitCount,
   isHost,
@@ -99,21 +101,31 @@ export function MatchActionDock({
         {matchState.myOrdersLocked ? (
           <button
             type="button"
+            aria-pressed={true}
             disabled={pendingLockAction !== null}
-            onClick={() => triggerLockAction("unlock")}
-            className="rounded-xl border border-amber-500/60 bg-slate-800 px-4 py-1.5 font-semibold text-amber-200 hover:bg-slate-700 disabled:opacity-60"
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              triggerLockAction("unlock");
+            }}
+            className="rounded-xl border border-emerald-400/80 bg-emerald-950/90 px-4 py-1.5 font-bold text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-60"
           >
-            {pendingLockAction === "unlock" ? "Đang mở khóa..." : "Mở khóa lệnh"}
+            {pendingLockAction === "unlock"
+              ? "Đang mở khóa..."
+              : "🔒 Đã khóa • Mở khóa lệnh"}
           </button>
         ) : (
           <button
             type="button"
+            aria-pressed={false}
             disabled={pendingLockAction !== null}
-            onClick={() => triggerLockAction("lock")}
-            className="rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              triggerLockAction("lock");
+            }}
+            className="rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
           >
             {pendingLockAction === "lock"
-              ? "Đang khóa lệnh..."
+              ? "Đang khóa..."
               : `Khóa lệnh vòng ${matchState.currentRound}`}
           </button>
         )}
@@ -121,7 +133,10 @@ export function MatchActionDock({
         <button
           type="button"
           disabled={matchState.myOrdersLocked || myUnitCount === 0}
-          onClick={onSelectNextUnorderedUnit}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            onSelectNextUnorderedUnit?.();
+          }}
           title="Chọn quân chưa có lệnh kế tiếp (Tab)"
           className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
             allUnitsOrdered
@@ -161,7 +176,10 @@ export function MatchActionDock({
         {isHost && matchState.config.phase1Duration === "UNLIMITED" && (
           <button
             type="button"
-            onClick={onForceAdvance}
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              onForceAdvance();
+            }}
             className="rounded-xl border border-sky-500/50 bg-sky-950/50 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-900/60"
           >
             Ép qua vòng
@@ -216,6 +234,17 @@ export function MatchActionDock({
       );
     }
 
+    if (buildSubmitted) {
+      return (
+        <div
+          role="status"
+          className="pointer-events-auto rounded-2xl border border-emerald-500/70 bg-emerald-950/90 px-4 py-2 text-xs font-semibold text-emerald-200 shadow-2xl backdrop-blur-md"
+        >
+          ✓ Đã xác nhận {delta > 0 ? "sinh quân" : "giải tán"} • Chờ sứ quân khác...
+        </div>
+      );
+    }
+
     return (
       <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-600/60 bg-slate-950/90 px-4 py-2 text-xs shadow-2xl backdrop-blur-md">
         <span className="text-slate-200">
@@ -227,7 +256,10 @@ export function MatchActionDock({
         <button
           type="button"
           disabled={buildSelection.length !== requiredBuildCount}
-          onClick={onSubmitBuild}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            onSubmitBuild();
+          }}
           className="rounded-xl bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
         >
           Xác nhận {delta > 0 ? "sinh quân" : "giải tán"}
