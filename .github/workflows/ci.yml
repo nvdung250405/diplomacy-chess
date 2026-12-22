@@ -10,12 +10,13 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docs-contract-check:
     name: Docs & Contract Check
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -26,14 +27,15 @@ jobs:
           node-version: 22
 
       - name: Validate GitHub workflow & config YAML syntax
-        run: npx --yes yaml-lint .github/dependabot.yml .github/workflows/*.yml render.yaml
+        run: npx --yes yaml-lint@1.7.0 .github/dependabot.yml .github/workflows/*.yml render.yaml
 
       - name: Lint OpenAPI 3.1.0 specification
-        run: npx --yes @redocly/cli lint docs/openapi.yaml
+        run: npx --yes @redocly/cli@2.98.0 lint docs/openapi.yaml
 
   monorepo-ci:
     name: Monorepo Lint, Typecheck, Test & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -69,10 +71,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -102,8 +104,8 @@ jobs:
         if: failure()
         run: docker compose -f docker-compose.staging.yml logs --tail=100 server
 
-      - name: Upload Playwright report on failure
-        if: failure()
+      - name: Upload Playwright report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
