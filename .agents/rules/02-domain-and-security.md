@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: Áp dụng khi thiết kế, triển khai hoặc review logic game, Fog of Information, chống BOPLA, MatchStatus/PhaseType, Bảo vật, AFK và Crash Recovery.
+description: Áp dụng khi thiết kế, triển khai hoặc review logic game, Fog of Information, chống BOPLA và Crash Recovery.
 ---
 
 # 02 — Domain Invariants & Security Rules
@@ -15,16 +15,12 @@ description: Áp dụng khi thiết kế, triển khai hoặc review logic game,
   - Ẩn danh tính người chơi (`users.username`) khi `anonymous = true`; chỉ lộ thật khi `FINISHED`.
   - Tách kênh Chat Khán giả (`SPECTATOR`) khỏi người sống khi `spectatorChatWithAlive = false`.
 - **Tách bản đồ tĩnh khỏi state động:** `MapSnapshotV25` là bất biến — client tải 1 lần duy nhất qua `GET /api/v1/matches/{matchId}/map` (cache immutable). Tuyệt đối không nhúng `mapSnapshot` vào `PlayerScopedMatchState`, `match:sync` hay `phase:changed` (chỉ dùng `mapMeta`).
-- **Crash Recovery giữa Pha 1:** Ghi bền vững `round_orders` xuống PostgreSQL **ngay khi nhận `order:lock` / `order:unlock`**, không đợi tới cuối Pha 2.
+- **Crash Recovery:** Ghi bền vững `round_orders` (kèm lựa chọn sinh/giải tán đã khóa nếu có) xuống PostgreSQL **ngay khi nhận `order:lock` / `order:unlock`**, không đợi tới khi phân xử vòng.
 
-## 2. Luật game cốt lõi hay bị nhầm
+## 2. Tham chiếu luật & hợp đồng nghiệp vụ
 
-- **Tách `MatchStatus` vs `PhaseType`:**
-  - `MatchStatus`: `ACTIVE | FINISHED | ABORTED`.
-  - `PhaseType`: `PHASE_1_ACTION | PHASE_2_RESOLVE | PHASE_2_BUILD_DISBAND`.
-- **Trọng số Nỏ Thần (`MAGIC_CROSSBOW`):** `directLand = 1`, `bridgeOnly = 2`, `riverOnly = 2`, `maxCost = 2`. Bắn qua cầu hoặc qua sông tốn trọn 2 điểm (không xuyên tiếp sang tỉnh sau).
-- **Ngựa Sắt (`IRON_HORSE`):** Khoảng cách đường đi ngắn nhất đúng `2` cạnh `land`, và phải có ít nhất 1 đường ngắn nhất đi qua ô đệm **trống hoặc đang có quân mình theo snapshot đầu vòng**.
-- **Cặp Hành động × Bảo vật hợp lệ:** Từ chối `CO_LOA_SEAL + ATTACK` và `MAGIC_CROSSBOW + DEFEND`.
-- **Luật AFK:**
-  - Bỏ hoang do AFK tự đầu hàng **không** làm reset bộ đếm bế tắc.
-  - Tự động tắt AFK tự đầu hàng khi `phase1Duration = UNLIMITED`.
+Không sao chép chi tiết luật game vào rule này. Đối chiếu trực tiếp nguồn sự thật khi triển khai hoặc review:
+
+- Luật chơi, giao tranh, Bảo vật, AFK, chế độ quân số và điều kiện thắng/hòa: `docs/gdd.md`.
+- Phân quyền người xem, hợp đồng Socket.IO và schema PostgreSQL: `docs/architecture.md`.
+- Hợp đồng REST API, enum và schema: `docs/openapi.yaml`.

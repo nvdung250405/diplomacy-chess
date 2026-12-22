@@ -1,6 +1,6 @@
 # Kiến trúc Hệ thống — Cờ Ngoại Giao: Loạn 12 Sứ Quân
 
-> **Phiên bản tham chiếu:** GDD v7.6 ([gdd.md](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/gdd.md)) · Map Generator Engine v2.5.0 ([wf.html](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/wf.html)) · OpenAPI 3.1.0 ([openapi.yaml](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/openapi.yaml))
+> **Phiên bản tham chiếu:** GDD v7.7 ([gdd.md](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/gdd.md)) · Map Generator Engine v2.5.0 ([wf.html](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/wf.html)) · OpenAPI 3.1.0 ([openapi.yaml](file:///d:/workspace/VSCode/nvdung/diplomacy-chess/docs/openapi.yaml))
 
 ---
 
@@ -107,7 +107,7 @@ flowchart LR
 | 9 | `server` | `diplomacy-chat` | Đóng vai trò Adapter cài đặt `ChatMatchHook`; quản lý 3 kênh chat: Public (Chat Tổng), Private (phòng 2 nước 1-1 hoặc nhóm 3 nước — ép duy nhất tối đa 1 phòng cho mỗi tổ hợp 3 nước), Spectator (chỉ khán giả bị loại; chặn liên hệ người sống nếu `spectatorChatWithAlive = false`). Hỗ trợ ẩn danh và lộ danh tính sau `FINISHED`. |
 | 10 | `server` | `persistence-replay` | Đóng vai trò Adapter cài đặt `MatchRepository`; ghi bền vững `matches`, `match_players`, `round_orders` (ngay khi `order:lock`), `round_snapshots` vào PostgreSQL; tự nạp lại trận đang chạy kèm lệnh đã khóa khi backend restart; cấp API vòng đấu, `/map` cache bất biến & Replay đầy đủ khi `FINISHED`. |
 | 11 | `server` | `moderation` | Tiếp nhận báo cáo vi phạm (`moderation_reports`) kèm `matchId`, `roundNumber`, `channelId`, `targetFactionId` / `messageId`, lý do vi phạm để hậu kiểm dù trận bật chế độ Ẩn danh. |
-| 12 | `web` | `board-renderer` | Render bản đồ SVG thuần tái sử dụng thuật toán contour mượt bờ biển từ `wf.html`, Pan/Zoom, lớp chọn tỉnh tách riêng `#layer-selection` luôn nằm trên lớp tỉnh, chấm nước đi hợp lệ (gọi `validatePath` từ `game-core`), mũi tên `orderIndex` (nét liền đặt trước, nét đứt + số `1/2` đặt sau), và Replay Layer. |
+| 12 | `web` | `board-renderer` | Render bản đồ SVG thuần tái sử dụng thuật toán contour mượt bờ biển từ `wf.html`, Pan/Zoom, thứ tự 7 layer từ dưới lên: `#layer-terrain` → `#layer-provinces` → `#layer-labels` → `#layer-selection` → `#layer-orders` → `#layer-units` → `#layer-targets` (tách `#layer-labels` & `#layer-selection` trên nền tỉnh để không bị che khuất), chấm nước đi hợp lệ (gọi `validatePath` từ `game-core`), bóng sinh quân `+1`/dấu giải tán `×`, mũi tên `orderIndex`, và Replay Layer. |
 | 13 | `web` | `tactical-controls` | Thanh lệnh ngữ cảnh khi bấm quân (`Tiến công` / `Phòng thủ` / `Túi Bảo vật` tự làm mờ cặp cấm), bảng danh sách lệnh nháp kéo đổi `orderIndex`, nút Khóa/Mở khóa lệnh, nút Đề xuất/Biểu quyết Hòa (Vote Draw), và UI chọn ô Sinh/Giải tán quân ở Pha 2. |
 | 14 | `web` | `chat-overlay` | Chat Tổng kiểu TFT (góc trên-trái, kéo thả lưu `localStorage`, `pointer-events: none` khi không tương tác, `Enter`/`Esc`), Chat Heads kiểu Messenger (góc dưới-phải, tối đa 2 khung mở song song, viền màu cờ sứ quân, chấm đỏ tin mới), và `Shift + Click` tỉnh trên SVG để chèn `[Tên Tỉnh]`. |
 | 15 | `web` | `lobby-ui` & `network` | Trang danh sách phòng, form cấu hình `MatchConfig` + 4 Preset, Zustand stores (`authStore`, `lobbyStore`, `matchStore`, `chatStore`), typed REST client bám sát `docs/openapi.yaml`, và Socket.IO client tự gọi `match:sync` khi mất mạng kết nối lại. |
@@ -124,7 +124,7 @@ Server nắm giữ toàn bộ `FullServerMatchState` trong RAM. Mọi dữ liệ
 |---|---|---|---|
 | Bản đồ tĩnh (`MapSnapshotV25`) | Đầy đủ | Tải **1 lần duy nhất** qua `GET /api/v1/matches/{matchId}/map` (immutable cache); `match:sync` & `phase:changed` chỉ mang `mapMeta` | Tương tự (tải 1 lần qua `/map`) |
 | Sở hữu Thành thị, quân trên bàn, điểm rơi `?` | Đầy đủ | Đầy đủ | Đầy đủ |
-| Lệnh nháp / đã khóa Pha 1 | Lệnh của toàn bộ `N` phe | **Chỉ lệnh của chính mình** | **Không thấy bất kỳ lệnh Pha 1 nào** |
+| Lệnh nháp / đã khóa Pha 1 & lựa chọn sinh/giải tán (`myPendingBuildProvinces`) | Đầy đủ `N` phe | **Chỉ của chính mình** | **Không thấy bất kỳ lệnh hay lựa chọn nào** |
 | Trạng thái khóa lệnh | Danh sách chi tiết từng phe | Chỉ số tổng `{ lockedCount, activeCount }` (ẩn danh) | Chỉ số tổng `{ lockedCount, activeCount }` |
 | Túi Bảo vật (`relicBag`) | Túi của tất cả phe | Túi của mình; túi phe khác chỉ hiện khi `relicBagVisibility = "PUBLIC"` | Chỉ hiện nếu `PUBLIC` (ẩn nếu `HIDDEN` để tránh lộ cho người sống) |
 | `RoundResolution` (`claimedCityRelics`, `pickedDynamicDrops`) | Đầy đủ loại Bảo vật đã quay | Chỉ trả `relic` cho **chính người nhặt** hoặc khi `relicBagVisibility = "PUBLIC"`; các trường hợp khác trả `relic: null` cho đến khi `matchStatus = FINISHED` (`GET /replay`) | `relic: null` khi `HIDDEN`; chỉ lộ đầy đủ khi `FINISHED` |
@@ -157,9 +157,8 @@ stateDiagram-v2
 
   PHASE_1_ACTION --> PHASE_2_RESOLVE: "Hết giờ / 100% active khóa / Chủ phòng Ép qua vòng"
   PHASE_2_RESOLVE --> FINISHED: "MatchStatus = FINISHED (Thắng / Hết vòng / Hòa 12 vòng / Vote Draw)"
-  PHASE_2_RESOLVE --> PHASE_2_BUILD_DISBAND: "Chưa kết thúc & có nước lệch Pop Cap"
-  PHASE_2_RESOLVE --> PHASE_1_ACTION: "Chưa kết thúc & không có nước cần Sinh/Giải tán (Round + 1)"
-  PHASE_2_BUILD_DISBAND --> PHASE_1_ACTION: "Đủ mọi nước hoàn tất hoặc hết giờ Pha 2 (Round + 1)"
+  PHASE_2_RESOLVE --> PHASE_1_ACTION: "Chưa kết thúc (applyPreAdjudicationBuilds đã chạy, Round + 1)"
+  PHASE_2_BUILD_DISBAND --> PHASE_1_ACTION: "Tương thích ngược trận cũ khi phục hồi DB"
   FINISHED --> [*]: "Lưu Replay hoàn chỉnh & mở khóa danh tính"
 ```
 
@@ -194,10 +193,10 @@ Kết nối Socket.IO xác thực qua JWT ở `handshake.auth.token`. Client tha
 |---|---|---|---|
 | C → S | `match:sync` | `{ matchId }` | Gọi khi mới vào trận hoặc sau reconnect |
 | C → S | `order:draft:save` | `{ matchId, round, orders: OrderInput[] }` | `OrderInput = { unitProvinceId, actionType, targetProvinceId, relic, orderIndex }` (không chứa `warlordId`; server tự suy ra từ JWT + `match_players` để chống BOPLA) |
-| C → S | `order:lock` | `{ matchId, round }` | Khóa toàn bộ lệnh vòng hiện tại và ghi bền vững `round_orders` xuống PostgreSQL ngay lập tức |
-| C → S | `order:unlock` | `{ matchId, round }` | Mở khóa để sửa khi chưa chuyển pha |
+| C → S | `order:lock` | `{ matchId, round }` | Khóa toàn bộ lệnh vòng hiện tại và ghi bền vững `round_orders` (gồm `build_provinces`) xuống PostgreSQL ngay lập tức; nếu chưa đủ tất cả người chơi khóa (`!advanced`), server emit `match:state` lại cho riêng người gửi (`myOrdersLocked: true`) |
+| C → S | `order:unlock` | `{ matchId, round }` | Mở khóa để sửa khi chưa chuyển pha, ghi cập nhật DB và emit `match:state` lại cho riêng người gửi (`myOrdersLocked: false`) |
 | C → S | `phase:force_advance` | `{ matchId, round }` | Chỉ Chủ phòng khi `config.phase1Duration === "UNLIMITED"` |
-| C → S | `build:submit` | `{ matchId, round, provinceIds: string[] }` | Chọn ô sinh quân hoặc quân cần giải tán ở Pha 2 |
+| C → S | `build:submit` | `{ matchId, round, provinceIds: string[] }` | Chọn/bỏ chọn ô sinh quân hoặc quân cần giải tán ngay trong `PHASE_1_ACTION` (kiểm tra bằng `validatePartialBuildSelection`, tự gỡ lệnh nháp của quân bị đánh dấu giải tán, và emit `match:state` chứa `myPendingBuildProvinces` cho người gửi); giữ tương thích ngược trận cũ ở `PHASE_2_BUILD_DISBAND` |
 | C → S | `draw:vote` | `{ matchId, round, accept: boolean }` | Đề xuất hoặc bỏ phiếu Vote Draw trong Pha 1 |
 | C → S | `match:surrender` | `{ matchId }` | Chủ động đầu hàng (thành `SPECTATOR`) |
 | S → C | `match:state` | `PlayerScopedMatchState` | Phản hồi cho `match:sync` (chỉ mang `mapMeta`, không gửi lại `mapSnapshot`) |
@@ -249,7 +248,7 @@ erDiagram
 | `matches` | `id (uuid PK)`, `room_id (FK -> rooms)` | `status (MatchStatus: ACTIVE\|FINISHED\|ABORTED)`, `current_round`, `current_phase (PhaseType: PHASE_1_ACTION\|PHASE_2_RESOLVE\|PHASE_2_BUILD_DISBAND)`, `phase_ends_at`, `map_size`, `map_seed`, `rng_seed`, `config_json (JSONB: MatchConfig)`, `map_snapshot_json (JSONB: MapSnapshotV25)`, `stalemate_counter`, `winner_warlords_json (JSONB)`, `finish_reason`, `finished_at` | `INDEX(status)`, `INDEX(created_at DESC)` |
 | `match_players` | `id (uuid PK)`, `match_id (FK)`, `user_id (FK)` | `warlord_id (WarlordId)`, `status (ALIVE\|ELIMINATED\|SURRENDERED)`, `relic_bag_json (JSONB)`, `consecutive_afk_rounds`, `is_host` | `UNIQUE(match_id, warlord_id)`, `UNIQUE(match_id, user_id)` |
 | `round_snapshots` | `id (uuid PK)`, `match_id (FK)` | `round_number`, `start_state_json (JSONB)`, `resolution_json (JSONB: RoundResolution)`, `end_state_json (JSONB)`, `created_at` | `UNIQUE(match_id, round_number)` |
-| `round_orders` | `id (uuid PK)`, `match_id (FK)` | `round_number`, `warlord_id`, `orders_json (JSONB: Order[])`, `locked_at`, `was_afk (bool)` | `UNIQUE(match_id, round_number, warlord_id)` |
+| `round_orders` | `id (uuid PK)`, `match_id (FK)` | `round_number`, `warlord_id`, `orders_json (JSONB: Order[])`, `build_provinces (JSONB NOT NULL DEFAULT '[]'::jsonb, migration 0002)`, `locked_at`, `was_afk (bool)` | `UNIQUE(match_id, round_number, warlord_id)` |
 | `chat_channels` | `id (uuid PK)`, `match_id (FK)` | `channel_type (PUBLIC\|PRIVATE\|SPECTATOR)`, `member_key (varchar, sorted warlordIds cho chống trùng tổ hợp 3 nước)`, `member_warlords_json (JSONB)` | `UNIQUE(match_id, channel_type, member_key)` |
 | `chat_messages` | `id (uuid PK)`, `channel_id (FK -> chat_channels)` | `match_id`, `sender_user_id`, `sender_warlord_id`, `round_number`, `content`, `mentioned_provinces_json (JSONB)`, `created_at` | `INDEX(channel_id, created_at)` |
 | `moderation_reports` | `id (uuid PK)`, `match_id (FK)`, `reporter_user_id (FK)` | `reported_user_id`, `reported_warlord_id`, `channel_id`, `message_id`, `round_number`, `reason`, `details`, `status (PENDING\|REVIEWED\|RESOLVED)`, `created_at` | `INDEX(status, created_at)` |
@@ -288,9 +287,9 @@ erDiagram
 - **Backend (`apps/server`) + PostgreSQL:** Triển khai dạng **persistent Node.js container** trên **Railway** hoặc **Render** (tuyệt đối **không** dùng Serverless cho Backend vì cần giữ kết nối WebSocket liên tục và Timer `setTimeout` cho Pha 1 / Pha 2).
 - **Cơ chế Crash Recovery:**
   - Mọi trận đang diễn ra giữ state nóng trong RAM (`ActiveMatchRegistry`) để xử lý tức thì thao tác nháp/khóa lệnh.
-  - **Ghi bền vững ngay khi khóa lệnh (`order:lock`):** Khi người chơi bấm khóa lệnh (hoặc mở khóa `order:unlock`) trong Pha 1, `persistence-replay` ghi/cập nhật ngay bản ghi `round_orders` xuống PostgreSQL (không đợi tới cuối Pha 2).
-  - Mỗi lần chuyển sang vòng mới (cuối `PHASE_2_RESOLVE` / `PHASE_2_BUILD_DISBAND`), server ghi nguyên tử `round_snapshots` + `matches.current_phase` + `phase_ends_at` xuống PostgreSQL.
-  - Khi container khởi động lại giữa trận (kể cả giữa Pha 1), `persistence-replay` quét các bản ghi `matches` có `status = 'ACTIVE'`, nạp `round_snapshots` gần nhất **kèm toàn bộ `round_orders` đã khóa của `current_round`** lên RAM để không mất lệnh đã chốt và không phạt AFK oan; sau đó tính lại timer theo `phase_ends_at` (nếu quá hạn trong lúc downtime thì gia hạn ân hạn 15s rồi mới phân xử để người chơi kịp reconnect).
+  - **Ghi bền vững ngay khi khóa lệnh (`order:lock`):** Khi người chơi bấm khóa lệnh (hoặc mở khóa `order:unlock`) trong Pha 1, `persistence-replay` ghi/cập nhật ngay bản ghi `round_orders` (gồm cả `orders_json` và `build_provinces`) xuống PostgreSQL.
+  - Mỗi lần chuyển sang vòng mới (cuối `PHASE_2_RESOLVE`, hoặc `PHASE_2_BUILD_DISBAND` đối với trận cũ), server ghi nguyên tử `round_snapshots` + `matches.current_phase` + `phase_ends_at` xuống PostgreSQL.
+  - Khi container khởi động lại giữa trận (kể cả giữa Pha 1), `persistence-replay` quét các bản ghi `matches` có `status = 'ACTIVE'`, nạp `round_snapshots` gần nhất **kèm toàn bộ `round_orders` đã khóa của `current_round` (khôi phục cả `buildProvinces` vào `buildSubmissions`)** lên RAM để không mất lệnh/lựa chọn sinh-giải tán đã chốt và không phạt AFK oan; sau đó tính lại timer theo `phase_ends_at` (nếu quá hạn trong lúc downtime thì gia hạn ân hạn 15s rồi mới phân xử để người chơi kịp reconnect).
 
 ### 7.2. Lộ trình mở rộng ngang (Horizontal Scaling)
 
