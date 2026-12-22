@@ -13,7 +13,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && npx --yes @redocly/cli lint docs/openapi.yaml",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && npx --yes @redocly/cli@2.98.0 lint docs/openapi.yaml",
     "staging:up": "docker compose -f docker-compose.staging.yml up -d --build --wait",
     "staging:down": "docker compose -f docker-compose.staging.yml down -v",
     "test:staging:pg": "pnpm --filter @diplomacy-chess/staging-tests test:pg",
