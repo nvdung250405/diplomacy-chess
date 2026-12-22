@@ -92,7 +92,10 @@ export function MatchHeaderBar({
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          onClick={onBackToLobby}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            onBackToLobby();
+          }}
           className="shrink-0 rounded-lg border border-slate-700/80 px-2.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white"
         >
           ← Sảnh
@@ -183,7 +186,10 @@ export function MatchHeaderBar({
             type="button"
             aria-label="Mở cài đặt và tiện ích trận đấu"
             aria-pressed={settingsOpen}
-            onClick={onToggleSettings}
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              onToggleSettings();
+            }}
             title="Cài đặt, Chú giải, Replay & Luật chơi (M)"
             className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
               settingsOpen
@@ -201,7 +207,10 @@ export function MatchHeaderBar({
             type="button"
             aria-label="Ẩn/hiện bảng chiến thuật"
             aria-pressed={drawerOpen}
-            onClick={onToggleDrawer}
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              onToggleDrawer();
+            }}
             title="Ẩn/hiện bảng chiến thuật (O)"
             className={`flex h-7 w-7 items-center justify-center rounded-lg border font-mono text-[11px] font-bold transition ${
               drawerOpen

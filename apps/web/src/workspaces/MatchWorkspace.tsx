@@ -29,6 +29,7 @@ import {
 import {
   apiClient,
   buildCoreStateFromScoped,
+  gameSocket,
   useAuthStore,
   useLobbyStore,
   useMatchStore,
@@ -101,6 +102,7 @@ export default function MatchWorkspace({
     selectedAction,
     selectedRelic,
     buildSelection,
+    buildSubmittedRound,
     showLastRoundOverlay,
     loading,
     selectUnit,
@@ -129,6 +131,7 @@ export default function MatchWorkspace({
       selectedAction: s.selectedAction,
       selectedRelic: s.selectedRelic,
       buildSelection: s.buildSelection,
+      buildSubmittedRound: s.buildSubmittedRound,
       showLastRoundOverlay: s.showLastRoundOverlay,
       loading: s.loading,
       selectUnit: s.selectUnit,
@@ -174,12 +177,30 @@ export default function MatchWorkspace({
   const mapRef = useRef<MapBoardSvgHandle | null>(null);
   const replayAbortRef = useRef<AbortController | null>(null);
   const replaySeqRef = useRef(0);
+  const lastResyncAtRef = useRef(0);
 
   // Sync chat channels from authoritative matchState
   useEffect(() => {
     if (!matchState) return;
     setChatMatchContext(matchState.matchId, matchState.chatChannels);
   }, [matchState, setChatMatchContext]);
+
+  // Auto-resync if phase countdown expired > 2s ago without a phase transition packet
+  useEffect(() => {
+    if (!matchState || matchState.matchStatus !== "ACTIVE" || !matchState.phaseEndsAt) return;
+    const endMs = Date.parse(matchState.phaseEndsAt);
+    if (!Number.isFinite(endMs)) return;
+
+    const timer = window.setInterval(() => {
+      const serverNow = Date.now() + clockOffsetMs;
+      if (serverNow - endMs >= 2000 && Date.now() - lastResyncAtRef.current >= 3000) {
+        lastResyncAtRef.current = Date.now();
+        gameSocket.syncMatch(matchState.matchId);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [matchState, clockOffsetMs]);
 
   // Dynamic document.title synced with current round
   const currentRound = matchState?.currentRound ?? null;
@@ -372,6 +393,8 @@ export default function MatchWorkspace({
     if (!matchState) return;
 
     const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.repeat) return;
+
       // Escape priority chain: Modal -> PublicChat -> Deselect unit -> ReplayBar -> Tactical Rail
       if (ev.key === "Escape") {
         if (settingsOpen) {
@@ -741,6 +764,7 @@ export default function MatchWorkspace({
     }
 
     if (matchState.currentPhase === "PHASE_2_BUILD_DISBAND") {
+      if (buildSubmittedRound === matchState.currentRound) return;
       toggleBuildProvince(provinceId);
       return;
     }
@@ -912,6 +936,10 @@ export default function MatchWorkspace({
             matchState={matchState}
             coreState={coreState}
             buildSelection={buildSelection}
+            buildSubmitted={
+              matchState.currentPhase === "PHASE_2_BUILD_DISBAND" &&
+              buildSubmittedRound === matchState.currentRound
+            }
             draftOrderCount={draftOrders.length}
             myUnitCount={myUnitProvinceIds.length}
             isHost={isHost}

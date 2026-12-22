@@ -442,4 +442,94 @@ describe("MatchRuntimeService unit (FakeClock + In-Memory Ports)", () => {
 
     recoveredService.dispose();
   });
+
+  it("emits match:state on non-advancing lockOrders/unlockOrders and allows commanding newly spawned units after Phase 2", async () => {
+    const store = new InMemoryMatchStore();
+    const repo = new InMemoryMatchRepository(store);
+    const clock = new FakeClock();
+    const broadcaster = new RecordingBroadcaster();
+    const service = new MatchRuntimeService({ repository: repo, broadcaster, clock });
+
+    const ctx = createTestContext(store, clock, {
+      spawnMode: "ALL_EMPTY_CITIES",
+    });
+    await service.registerNewMatch(ctx);
+
+    const p1 = ctx.players[0]!;
+    const p2 = ctx.players[1]!;
+
+    // lockOrders when !advanced must emit match:state with myOrdersLocked=true
+    const lock1 = await service.lockOrders(ctx.matchId, p1.userId, 1);
+    expect(lock1.advanced).toBe(false);
+    const lockedEmit = broadcaster.matchStates.at(-1);
+    expect(lockedEmit?.userId).toBe(p1.userId);
+    expect(lockedEmit?.state.myOrdersLocked).toBe(true);
+
+    // unlockOrders must emit match:state with myOrdersLocked=false
+    await service.unlockOrders(ctx.matchId, p1.userId, 1);
+    const unlockedEmit = broadcaster.matchStates.at(-1);
+    expect(unlockedEmit?.userId).toBe(p1.userId);
+    expect(unlockedEmit?.state.myOrdersLocked).toBe(false);
+
+    // Capture a neutral city (or move unit) so we can verify Phase 2 spawn -> Phase 1 order
+    const snap = service.getRuntimeSnapshotForTest(ctx.matchId)!;
+    const neutralIds = new Set(
+      snap.cities.filter((c) => c.ownerWarlordId === null).map((c) => c.provinceId),
+    );
+    const p1Units = snap.units.filter((u) => u.warlordId === p1.warlordId);
+    let captureOrder: { unitProvinceId: string; targetProvinceId: string } | null = null;
+    for (const unit of p1Units) {
+      for (const edge of ctx.mapSnapshot.edges) {
+        if (!edge.directLand && edge.engineType !== "land") continue;
+        const neighbor =
+          edge.u === unit.provinceId ? edge.v : edge.v === unit.provinceId ? edge.u : null;
+        if (neighbor && neutralIds.has(neighbor)) {
+          captureOrder = { unitProvinceId: unit.provinceId, targetProvinceId: neighbor };
+          break;
+        }
+      }
+      if (captureOrder) break;
+    }
+
+    if (captureOrder) {
+      await service.saveDraftOrders(ctx.matchId, p1.userId, 1, [
+        {
+          unitProvinceId: captureOrder.unitProvinceId,
+          actionType: "ATTACK",
+          targetProvinceId: captureOrder.targetProvinceId,
+          relic: null,
+          orderIndex: 0,
+        },
+      ]);
+      const unitsBeforeBuildIds = new Set(snap.units.map((u) => u.provinceId));
+      await service.lockOrders(ctx.matchId, p1.userId, 1);
+      await service.lockOrders(ctx.matchId, p2.userId, 1);
+
+      expect(snap.currentPhase).toBe("PHASE_2_BUILD_DISBAND");
+      // Submit explicit empty-city build on the vacated origin province
+      await service.submitBuildDisband(ctx.matchId, p1.userId, 1, [captureOrder.unitProvinceId]);
+      expect(snap.currentPhase).toBe("PHASE_1_ACTION");
+      expect(snap.currentRound).toBe(2);
+
+      const spawnedUnit = snap.units.find(
+        (u) => u.warlordId === p1.warlordId && !unitsBeforeBuildIds.has(u.provinceId),
+      );
+      expect(spawnedUnit).toBeDefined();
+
+      // Newly spawned unit must immediately accept a valid draft order in Round 2
+      const savedR2 = await service.saveDraftOrders(ctx.matchId, p1.userId, 2, [
+        {
+          unitProvinceId: spawnedUnit!.provinceId,
+          actionType: "DEFEND",
+          targetProvinceId: spawnedUnit!.provinceId,
+          relic: null,
+          orderIndex: 0,
+        },
+      ]);
+      expect(savedR2.myOrders).toHaveLength(1);
+      expect(savedR2.myOrders[0]?.unitProvinceId).toBe(spawnedUnit!.provinceId);
+    }
+
+    service.dispose();
+  });
 });

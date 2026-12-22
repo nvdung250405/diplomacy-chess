@@ -862,6 +862,9 @@ export class MatchRuntimeService {
         return { advanced: true };
       }
 
+      const chatChannels = await this.loadChatChannels(match.matchId, userId);
+      const scoped = projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+      this.broadcaster.emitMatchStateToUser(match.matchId, userId, scoped);
       return { advanced: false };
     });
   }
@@ -902,6 +905,10 @@ export class MatchRuntimeService {
         lockedCount: progress.lockedCount,
         activeCount: progress.activeCount,
       });
+
+      const chatChannels = await this.loadChatChannels(match.matchId, userId);
+      const scoped = projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+      this.broadcaster.emitMatchStateToUser(match.matchId, userId, scoped);
     });
   }
 
@@ -1319,6 +1326,9 @@ export class MatchRuntimeService {
         return { finalized: true };
       }
 
+      const chatChannels = await this.loadChatChannels(match.matchId, userId);
+      const scoped = projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+      this.broadcaster.emitMatchStateToUser(match.matchId, userId, scoped);
       return { finalized: false };
     });
   }

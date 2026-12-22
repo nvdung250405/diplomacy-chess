@@ -75,7 +75,10 @@ export function TacticalSidebar({
         <div className="flex items-center justify-between border-b border-slate-800/80 px-2.5 py-1.5">
           <button
             type="button"
-            onClick={() => setScoreboardExpanded((prev) => !prev)}
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              setScoreboardExpanded((prev) => !prev);
+            }}
             aria-expanded={scoreboardExpanded}
             className="flex flex-1 items-center gap-1.5 text-left font-bold text-amber-200 hover:text-amber-100"
           >
@@ -84,7 +87,10 @@ export function TacticalSidebar({
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              onClose();
+            }}
             aria-label="Đóng bảng chiến thuật"
             title="Thu gọn (O)"
             className="flex h-5 w-5 items-center justify-center rounded text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -155,7 +161,10 @@ export function TacticalSidebar({
           <div className="flex items-center justify-between border-b border-slate-800/80 px-2.5 py-1.5">
             <button
               type="button"
-              onClick={() => setOrdersExpanded((prev) => !prev)}
+              onClick={(ev) => {
+                ev.currentTarget.blur();
+                setOrdersExpanded((prev) => !prev);
+              }}
               aria-expanded={ordersExpanded}
               className="flex flex-1 items-center gap-1.5 text-left font-bold text-amber-200 hover:text-amber-100"
             >
