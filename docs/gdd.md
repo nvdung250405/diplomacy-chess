@@ -2,9 +2,15 @@
 
 *Đàm phán. Liên minh. Lật kèo.*
 
-**Game Design Document v7.6 (Bản khóa bổ sung nội tại Thủ đô, phân xử toàn cục & ca biên)**
+**Game Design Document v7.7 (Đồng bộ Áp đảo ô trống, gộp Sinh/Giải tán vào Pha 1 & chế độ Tinh binh)**
 
-## 0. Thay đổi so với v7.5
+## 0. Thay đổi so với v7.6
+
+| # | Thay đổi | Lý do |
+| --- | --- | --- |
+| 1 | **Áp đảo ô trống (`adjudicator.ts`):** Khi một ô trống tại thời điểm phân xử (trống đầu vòng hoặc quân đứng sẵn rời đi thành công) và có **duy nhất 1 phe thắng**, **quân tiên phong** (`orderIndex` nhỏ nhất, đồng hạng theo `compareAscii(origin)`) của mỗi phe thua có lệnh tấn công di chuyển hợp lệ (`MELEE`/`RAID`, không bị Dội cạnh) bị `DESTROYED`. Hòa sức công (`1v1`, `2v2`, `1v1v1`), quân hỗ trợ phía sau và `MAGIC_CROSSBOW` đứng xa không bị tiêu diệt. | Thưởng cho thắng lợi áp đảo trên ô trống và giảm kéo dài bế tắc. |
+| 2 | **Gộp Sinh/Giải tán vào Pha 1 (`applyPreAdjudicationBuilds`):** Người chơi chọn ô sinh/giải tán ngay trong `PHASE_1_ACTION` song song với đặt lệnh. Ngay trước khi phân xử vòng, hệ thống tự bù phần thiếu bằng thuật toán tự động, xóa lệnh của quân bị giải tán và xóa lệnh của quân mới sinh (đứng giữ thành `SELF_DEFEND` 1 vòng). Vòng chưa kết thúc chuyển thẳng sang Vòng `N+1` `PHASE_1_ACTION`; `PHASE_2_BUILD_DISBAND` chỉ giữ để tương thích ngược trận cũ. | Rút gọn nhịp ván kiểu TFT, giảm chờ pha phụ không cần thiết. |
+| 3 | **Chế độ quân số (`armyMode`):** Thêm `ELITE_CAP` (`eliteUnitCap: 3 \| 4 \| 5`, mặc định `4`) bên cạnh `CLASSIC_CITY_LINKED` (mặc định). Ở `ELITE_CAP`, mỗi vòng chỉ hồi sinh/chiêu mộ tối đa `1` quân tại Thành trống hợp lệ, không bắt giải tán khi mất Thành; số Thành thị vẫn là mốc chiến thắng. | Tạo chế độ trận đấu tinh gọn, dễ lật kèo hơn. |
 
 | # | Thay đổi | Lý do |
 | --- | --- | --- |
@@ -80,28 +86,29 @@ Sông Hồng, sông Đà, sông Lô, sông Đáy, sông Cầu... tạo điểm n
 ### 2.5. Trần quân và loại trừ
 
 - **Sức chứa 1 ô:** luôn tối đa 1 đạo quân.
-- **Trần quân cả nước (Pop Cap)** = đúng số Thành thị đang kiểm soát. Ví dụ: giữ 3 Thành thị thì tối đa 3 đạo quân; chiếm thêm 1 thì được sinh quân thứ 4 (tại Thành thị quê nhà đang trống).
+- **Trần quân cả nước (Pop Cap):**
+  - `CLASSIC_CITY_LINKED` *(mặc định)* = đúng số Thành thị đang kiểm soát (chiếm thêm 1 Thành được sinh thêm 1 quân; mất Thành còn ít hơn số quân thì phải giải tán).
+  - `ELITE_CAP` *(Tinh binh)* = giới hạn cố định `eliteUnitCap` (`3 / 4 / 5` quân, mặc định `4`). Mỗi vòng hồi sinh/chiêu mộ tối đa **`1` quân** nếu đang thiếu quân và có Thành trống hợp lệ; **không bao giờ bắt giải tán** khi mất Thành. Số Thành thị vẫn là điều kiện thắng.
 - **Bị loại:** mất toàn bộ Thành thị thì bị loại ngay; toàn bộ quân còn lại bị xóa khỏi bản đồ.
 
 ---
 
-## 3. Nhịp độ vòng đấu (2 Pha / Vòng)
+## 3. Nhịp độ vòng đấu (Pha 1 gộp kiểu TFT)
 
-Thời lượng hai pha do chủ phòng cấu hình trong `MatchConfig`.
+Thời lượng Pha 1 do chủ phòng cấu hình trong `MatchConfig` (`phase2Duration` chỉ giữ để tương thích ngược dữ liệu trận cũ).
 
-### Pha 1: Hành động (đàm phán + ra lệnh song song)
+### Pha 1: Hành động (đàm phán + ra lệnh + sinh/giải tán song song)
 
 - Mặc định **3 phút** (từ `90 giây` đến `15 phút` hoặc `Tự do`).
-- Người chơi vừa nhắn tin ngoại giao, vừa đặt lệnh (**Tiến công / Phòng thủ**) và gắn Bảo vật trên bản đồ.
-- Mọi lệnh và Bảo vật được **ẩn tuyệt đối** với phe khác.
-- **Khóa lệnh:** chỉ hiện tiến độ tổng (ví dụ `5/7 đã sẵn sàng`), ẩn danh người đã khóa. Đủ 100% người chơi còn hoạt động khóa lệnh thì chuyển ngay sang Pha 2.
+- Người chơi vừa nhắn tin ngoại giao, vừa đặt lệnh (**Tiến công / Phòng thủ**), gắn Bảo vật, và chọn ô **Sinh/Giải tán quân** (nếu có chênh lệch quân số) trên cùng một màn hình.
+- Mọi lệnh, Bảo vật và lựa chọn sinh/giải tán đều được **ẩn tuyệt đối** với phe khác.
+- **Khóa lệnh:** chỉ hiện tiến độ tổng (ví dụ `5/7 đã sẵn sàng`), ẩn danh người đã khóa. Đủ 100% người chơi còn hoạt động khóa lệnh (hoặc hết giờ / Chủ phòng Ép qua vòng khi `UNLIMITED`) thì phân xử ngay.
 
-### Pha 2: Giải quyết & Sinh/Giải tán quân
+### Bước phân xử cuối vòng (`PHASE_2_RESOLVE`)
 
-- Mặc định **30 giây** (`20s / 30s / 45s / 60s`).
-
-1. **Giải quyết giao tranh** (mục 5): lật đồng loạt mọi lệnh và Bảo vật; xác thực lệnh, tính Ngắt, xử lý Giao tranh trên cạnh rồi Giao tranh trên ô; xác định Dội/tiêu diệt/di chuyển; cập nhật chủ quyền Thành thị; phát thưởng Bảo vật; cập nhật bộ đếm bế tắc và kiểm tra điều kiện kết thúc ván; thả Bảo vật rơi động nếu đến nhịp.
-2. **Sinh / Giải tán quân** (mục 4.5): chỉ nước có chênh lệch giữa *số quân* và *số Thành thị* mới mở chế độ chọn ô. Ai xong bấm Sẵn sàng để sang vòng mới.
+1. **Áp dụng Sinh/Giải tán trước giao tranh (`applyPreAdjudicationBuilds`):** giữ lựa chọn hợp lệ của người chơi và tự động bù phần thiếu (nếu chưa chọn đủ khi khóa lệnh/hết giờ). Xóa lệnh của quân vừa bị giải tán và xóa mọi lệnh (nếu có) của quân vừa mới sinh (quân mới sinh đứng giữ thành `SELF_DEFEND` 1 vòng).
+2. **Giải quyết giao tranh** (mục 5): lật đồng loạt mọi lệnh và Bảo vật; xác thực lệnh, tính Ngắt, xử lý Giao tranh trên cạnh rồi Giao tranh trên ô (gồm Áp đảo ô trống); xác định Dội/tiêu diệt/di chuyển; cập nhật chủ quyền Thành thị; phát thưởng Bảo vật; cập nhật bộ đếm bế tắc và kiểm tra điều kiện kết thúc ván; thả Bảo vật rơi động nếu đến nhịp.
+3. **Chuyển vòng:** nếu trận chưa kết thúc, chuyển thẳng sang **Vòng `N+1` (`PHASE_1_ACTION`)**. *(Trạng thái `PHASE_2_BUILD_DISBAND` chỉ giữ lại trong enum/DB để khôi phục tương thích ngược các trận cũ.)*
 
 ---
 
@@ -149,7 +156,7 @@ Thời lượng hai pha do chủ phòng cấu hình trong `MatchConfig`.
 | --- | --- | --- |
 | 1 | **Chủ quyền tỉnh thường** | Không tồn tại. Mọi tỉnh thường đều không thuộc sở hữu ai. |
 | 2 | **Nhiều quân cùng phe cùng Tiến công vào một ô** | Mọi lệnh Tiến công hợp lệ mang tính tấn công của phe đó (Cận chiến, Đột kích, Bắn xa; không gồm lệnh Nối đuôi vào quân mình) đều cộng vào tổng sức công. Nếu phe thắng được quyền chiếm ô và có nhiều quân Cận chiến/Đột kích đủ điều kiện tiến vào, chọn quân có **`orderIndex` nhỏ nhất trong nhóm còn đủ điều kiện sau khi xử lý giao tranh**. Không chuyển các quân có `orderIndex` lớn hơn thành `Dội` chỉ vì có quân đặt trước; nếu quân ưu tiên trước đã bị tiêu diệt hoặc không còn đủ điều kiện tiến vào thì xét quân tiếp theo. Chỉ một quân được vào ô; các quân còn lại giữ nguyên vị trí. Nếu chính ô đích không được giải phóng hoặc chuỗi Domino bị chặn thì không quân nào trong nhóm được vào ô. |
-| 3 | **Mục tiêu rời đi / Tranh chấp ô trống / Bắn xa đón lõng** | • Địch rời ô thành công: quân Cận chiến hoặc Đột kích của phe thắng trở thành ứng viên vào ô trống.<br>• Địch rời ô nhưng bị Dội về: địch vẫn đứng đó và bị đánh với sức thủ `1` (+ Thủ đô nếu có).<br>• Nhiều phe cùng Tiến công vào ô trống (kể cả Đột kích và Bắn xa): so tổng sức công từng phe; phe cao nhất duy nhất thắng. Nếu phe thắng có quân Cận chiến/Đột kích đủ điều kiện thì một quân được chọn theo `orderIndex` vào ô; nếu phe thắng **chỉ có Bắn xa** (đón lõng) thì các phe khác bị Dội về và ô vẫn trống (không tiêu diệt quân địch đang tiến từ ô khác tới chỉ bằng việc thắng tại ô trống). Bắn xa không được nhắm ô đang có quân cùng phe ở snapshot đầu vòng. |
+| 3 | **Mục tiêu rời đi / Tranh chấp ô trống / Áp đảo ô trống / Bắn xa đón lõng** | • Địch rời ô thành công: quân Cận chiến hoặc Đột kích của phe thắng trở thành ứng viên vào ô trống.<br>• Địch rời ô nhưng bị Dội về: địch vẫn đứng đó và bị đánh với sức thủ `1` (+ Thủ đô nếu có).<br>• Nhiều phe cùng Tiến công vào ô trống (kể cả Đột kích và Bắn xa): so tổng sức công từng phe; phe cao nhất duy nhất thắng. **Áp đảo ô trống:** khi ô trống tại thời điểm phân xử có duy nhất 1 phe thắng, **quân tiên phong** (`orderIndex` nhỏ nhất, đồng hạng theo `compareAscii(origin)`) của mỗi phe thua có đòn `MELEE`/`RAID` hợp lệ (không bị Dội cạnh) bị **`DESTROYED`**; các quân hỗ trợ phía sau và `MAGIC_CROSSBOW` đứng xa chỉ `BOUNCED_TILE`. Nếu hòa sức công (`1v1`, `2v2`, `1v1v1`), không ai bị tiêu diệt. Nếu phe thắng **chỉ có Bắn xa** (đón lõng) thì ô vẫn trống và không có quân chiếm ô. Bắn xa không được nhắm ô đang có quân cùng phe ở snapshot đầu vòng. |
 | 4 | **Nối đuôi (Train) & Không tự bắn đồng đội** | Tiến công vào ô đang có quân mình ở snapshot đầu vòng luôn là **Nối đuôi**, không bao giờ gây giao tranh với quân mình và không cộng sức công vào ô đó. Lệnh này chỉ tạo ứng viên di chuyển theo chuỗi Domino. Quân phía sau chỉ vào được ô nếu quân phía trước **rời ô thành công**; nếu quân phía trước bị Dội, đứng lại hoặc **bị tiêu diệt bởi Bắn xa tại chỗ** (không tính là rời đi thành công), quân phía sau bị chặn/Dội về. Nối đuôi không cộng sức thủ cho quân phía trước. |
 | 5 | **Giao tranh trên cạnh, Đổi chỗ & Xoay vòng** | • **Chỉ Cận chiến mới kích hoạt Giao tranh trên cạnh:** cần có hai quân khác phe đứng ở hai ô kề nhau qua cạnh `land` và cùng ra lệnh Cận chiến đi ngược chiều vào ô xuất phát của nhau. Khi đã được kích hoạt, sức công mỗi bên là tổng mọi lệnh **Cận chiến hợp lệ của chính phe đó** nhắm vào ô xuất phát của đối phương; tính cả Cận chiến hỗ trợ từ hướng khác, không tính Đột kích, Bắn xa hoặc phe thứ ba. Hai tổng được chốt đồng thời từ tập lệnh hợp lệ sau Ngắt, trước khi áp dụng bất kỳ kết quả Dội cạnh nào; không tính lại hoặc hồi tố theo thứ tự duyệt, kể cả khi một quân hỗ trợ bị Dội trong một cặp cạnh khác. Nếu bằng nhau, hai quân Cận chiến trực tiếp đối đầu bị `Dội`; nếu chênh nhau, quân trực tiếp thuộc phe yếu bị `Dội` về ô cũ (sức thủ cơ bản `1`, hoặc `2` nếu là Thủ đô còn thuộc chủ gốc), quân trực tiếp thuộc phe mạnh tiếp tục tiến. Các Cận chiến hỗ trợ không phải hai quân trực tiếp đối đầu không tự động bị `Dội` chỉ vì phép so sức trên cạnh; chúng tiếp tục được xét tại ô đích, trừ khi có kết quả độc lập khác khiến chúng `Dội`.<br>• **Cận chiến trực tiếp bị `Dội` trên cạnh mất đóng góp sức công tại ô đích** theo Phương án A ở mục 4.3. Các tổng sức công cạnh đã được chốt đồng thời trước khi áp dụng Dội cạnh; vì vậy một Cận chiến hỗ trợ vẫn có thể đã đóng góp vào phép so sức trên cạnh khác dù quân đó bị Dội ở cặp cạnh riêng. Khi sang Giao tranh trên ô, mọi Cận chiến đã bị Dội trên cạnh bị loại khỏi sức công tại ô đích của chính lệnh đó; các Cận chiến hỗ trợ chưa bị Dội cùng Đột kích/Bắn xa vẫn được xét.<br>• **Không có cặp Cận chiến đi ngược chiều thì không có Giao tranh trên cạnh.** Ví dụ Cận chiến đối đầu Đột kích hoặc Bắn xa chỉ được giải quyết tại các ô đích.<br>• **Đổi chỗ cùng phe (`1 ↔ 2`) & Xoay vòng ($\ge 3$ quân `1 → 2 → 3 → 1`):** Không có luật cấm riêng — là kết quả của điều quân đồng thời. Nếu mọi quân trong cặp/vòng đều hợp lệ và không quân nào bị chặn hoặc bị tiêu diệt tại ô đích, toàn bộ cùng di chuyển đồng thời. |
 | 6 | **Bọc lót gắn với quân, không gắn với ô** | Bonus chỉ áp lên quân đứng ở ô đó từ đầu vòng và **vẫn ở lại ô**. Nếu quân đó bỏ đi và quân khác (kể cả địch) vào ô, bonus **không** áp lên quân mới. Áp dụng cho cả Bọc lót thường và Tăng viện. |
@@ -159,15 +166,15 @@ Thời lượng hai pha do chủ phòng cấu hình trong `MatchConfig`.
 | 10 | **Đồng hạng khi kết thúc ván** | Nếu nhiều phe cùng đạt/vượt mốc thắng tùy chỉnh trong cùng một lần phân xử, phe có nhiều Thành thị nhất trong nhóm đạt mốc thắng; nếu số Thành thị bằng nhau thì **đồng chiến thắng**. Khi hết giới hạn vòng, áp dụng cùng nguyên tắc: phe có nhiều Thành thị nhất thắng; bằng nhau thì đồng chiến thắng. |
 | 11 | **Thủ đô trống và quân chủ gốc quay về** | Nếu Thủ đô vẫn thuộc chủ gốc nhưng trống, ô có sức thủ nền `1` từ nội tại Thủ đô. Đòn công sức `1` bị Dội; sức công cao nhất duy nhất lớn hơn `1` vượt được phòng tuyến trống. Nếu quân chủ gốc tiến vào ô trống đó trong cùng vòng bị tấn công, tính quân đó là quân phòng thủ với sức thủ `2`. Nếu chỉ Bắn xa vượt phòng tuyến thì không có quân vào chiếm và chủ quyền không đổi. Nếu Thủ đô đã thuộc phe khác ở đầu vòng, chủ gốc không nhận bonus trong lần đánh chiếm lại đó. |
 
-### 4.5. Sinh quân & Giải tán quân (cuối Pha 2)
+### 4.5. Sinh quân & Giải tán quân (gộp trong Pha 1, áp dụng trước giao tranh)
 
-- **Sinh quân** (khi số quân < số Thành thị):
+- **Sinh quân** (`getPendingBuildDelta > 0`: ở `CLASSIC_CITY_LINKED` khi số quân < số Thành thị; ở `ELITE_CAP` khi số quân < `eliteUnitCap`, tối đa `1` quân/vòng):
   - **Vị trí hợp lệ (mặc định):** Chỉ được đặt quân mới vào **3 Thành thị quê nhà** (3 Thành thị khởi đầu của chính sứ quân đó) với đủ 2 điều kiện: vẫn đang thuộc quyền kiểm soát của mình và **đang trống quân**. *(Có thể đổi sang `Mọi Thành thị trống` trong `MatchConfig`).*
-  - **Kẹt thành / mất quê nhà:** Nếu cả 3 Thành thị quê nhà đều đang có quân đứng hoặc bị địch chiếm mất, cuối vòng đó **không sinh được quân** — người chơi buộc phải điều quân rời khỏi Thành thị quê nhà (hoặc chiếm lại) để tạo ô trống. Suất thiếu hụt không bị mất vĩnh viễn mà tự động tính lại ở cuối Pha 2 các vòng sau theo đúng hiệu số `Tổng Thành thị - Tổng Quân`.
-  - **Không độ trễ:** Quân mới đặt xong nhận lệnh được ngay ở Pha 1 vòng sau.
-  - **Sinh quân tự động khi hết giờ Pha 2:** ưu tiên đặt vào **Thủ đô** (nếu còn giữ và đang trống), kế tiếp các **Thành thị quê nhà trống gần quân địch nhất** (hoặc mọi Thành thị trống nếu bật `ALL_EMPTY_CITIES` trong `MatchConfig`); đồng hạng chọn theo thứ tự ID tỉnh xác định.
-- **Giải tán quân** (khi số quân > số Thành thị, do mất Thành thị bỏ trống): người chơi chọn quân thừa để xóa.
-  - **Giải tán quân tự động khi hết giờ Pha 2:** xóa quân đang đứng **xa Thành thị của chính nước đó nhất** (theo BFS `land`); đồng hạng chọn theo thứ tự ID tỉnh xác định.
+  - **Kẹt thành / mất quê nhà:** Nếu cả 3 Thành thị quê nhà đều đang có quân đứng hoặc bị địch chiếm mất, vòng đó **không sinh được quân** — người chơi buộc phải điều quân rời khỏi Thành thị quê nhà (hoặc chiếm lại) để tạo ô trống. Suất thiếu hụt tự động tính lại ở các vòng sau.
+  - **Giữ thành 1 vòng (chống spawn-rush):** Quân mới sinh ra ngay trước giao tranh mặc định `SELF_DEFEND` đứng giữ thành trong vòng vừa sinh, không thực hiện lệnh tiến công/di chuyển ngay trong vòng đó (đi lệnh được từ vòng sau).
+  - **Sinh quân tự động khi chưa chọn đủ:** ưu tiên đặt vào **Thủ đô** (nếu còn giữ và đang trống), kế tiếp các **Thành thị quê nhà trống gần quân địch nhất** (hoặc mọi Thành thị trống nếu bật `ALL_EMPTY_CITIES` trong `MatchConfig`); đồng hạng chọn theo thứ tự ID tỉnh xác định (`compareAscii`).
+- **Giải tán quân** (chỉ ở `CLASSIC_CITY_LINKED` khi số quân > số Thành thị): người chơi chọn quân thừa để xóa ngay trong Pha 1 (các lệnh nháp của quân bị đánh dấu giải tán sẽ bị gỡ bỏ).
+  - **Giải tán quân tự động khi chưa chọn đủ:** xóa quân đang đứng **xa Thành thị của chính nước đó nhất** (theo BFS `land`); đồng hạng chọn theo thứ tự ID tỉnh xác định (`compareAscii`).
 
 ---
 
@@ -190,6 +197,7 @@ Thời lượng hai pha do chủ phòng cấu hình trong `MatchConfig`.
    - **5d. Chọn ứng viên theo `orderIndex`:** tại mỗi ô, trong các quân Cận chiến/Đột kích của cùng phe đã thắng và còn sống, còn đủ điều kiện tiến vào, chọn ứng viên có `orderIndex` nhỏ nhất. Lựa chọn chỉ là **tạm thời trong vòng lặp**; nếu ứng viên đó bị tiêu diệt, bị Dội độc lập hoặc không thể rời ô xuất phát do Domino, phải tính lại và đôn ứng viên tiếp theo còn đủ điều kiện. Không loại ứng viên sau trước khi kết quả toàn cục ổn định. Mỗi ô tối đa một quân tiến vào.
    - **5e. Domino và chu trình di chuyển:** xây dựng quan hệ phụ thuộc giữa quân tiến vào ô đang có quân cùng phe và quân phải rời ô đó. Quân phía sau chỉ đi nếu quân phía trước rời ô thành công. Chuỗi và vòng xoay (đổi chỗ `1 ↔ 2`, vòng xoay từ 3 quân trở lên) được xét đồng thời trên toàn bàn. Nếu một mắt xích không rời được ô, mọi quân phụ thuộc phía sau bị chặn; nếu mọi mắt xích của một chu trình đều đủ điều kiện rời ô và không bị thua giao tranh, chu trình di chuyển thành công đồng thời.
    - **5f. Lặp và chốt:** sau mỗi vòng lặp, cập nhật đồng thời trạng thái tạm về quân còn ứng viên, quân bị `Dội`, quân bị `Tiêu diệt`, ô được giải phóng và lựa chọn `orderIndex`. Lặp lại cho đến khi không còn thay đổi ở bất kỳ ô, quân, ứng viên hoặc quan hệ Domino nào. Chỉ khi đó mới chốt danh sách quân bị tiêu diệt và quân được di chuyển. Không dùng thứ tự duyệt để phá hòa; các trường hợp đồng hạng phải theo quy tắc hòa đã nêu.
+   - **5g. Áp đảo ô trống (sau khi vòng lặp hội tụ):** với mọi ô đang trống tại thời điểm phân xử có duy nhất 1 phe thắng, chọn quân tiên phong (`orderIndex` nhỏ nhất, đồng hạng `compareAscii(origin)`) của từng phe thua có đòn `MELEE`/`RAID` hợp lệ (không bị Dội cạnh) và đánh dấu `DESTROYED`.
 6. **Cập nhật (1 lần duy nhất).** Xóa quân `Tiêu diệt`; di chuyển toàn bộ quân còn đủ điều kiện vào ô đích; cập nhật chủ quyền Thành thị (chỉ đổi chủ khi quân phe khác đứng lại; giữ nguyên chủ cũ nếu bỏ trống); phát Bảo vật (mục 6); cập nhật bộ đếm vòng không đổi chủ Thành thị; kiểm tra điều kiện kết thúc ván (mục 7) và người bị loại.
 
 **Yêu cầu tính xác định:** Engine phải cho cùng một kết quả với cùng `GameState` và `Order[]`, không phụ thuộc thứ tự duyệt quân/ô trong code. `orderIndex` chỉ chọn quân đại diện tiến vào một ô sau khi xét sống còn và điều kiện Domino; không phải thứ tự ưu tiên đánh. Engine Specification phải chứng minh vòng lặp toàn cục kết thúc và cho đúng một kết quả; GDD này khóa hành vi luật nhưng chưa thay thế chứng minh thuật toán/độ phức tạp triển khai.
@@ -213,8 +221,8 @@ Thời lượng hai pha do chủ phòng cấu hình trong `MatchConfig`.
 15. Quân có `orderIndex` nhỏ nhất bị tiêu diệt; quân tiếp theo đủ điều kiện được đôn lên.
 16. Hai quân cùng phe tiến vào ô trống; chỉ một quân vào theo `orderIndex`.
 17. Chỉ Bắn xa thắng ô có địch; quân phòng thủ bị tiêu diệt, ô thành ô trống.
-18. Bắn xa đón lõng ô trống; quân tiến vào của phe khác bị Dội, không có quân Bắn xa chiếm ô.
-19. Tranh chấp ô giữa ba phe.
+18. Bắn xa đón lõng ô trống; quân tiến vào (`MELEE`/`RAID`) của phe thua bị **Áp đảo ô trống** (`DESTROYED` quân tiên phong theo `orderIndex`, không có quân Bắn xa chiếm ô).
+19. Tranh chấp ô giữa ba phe (nhánh thắng duy nhất `2 vs 1 vs 1` tiêu diệt quân tiên phong của 2 phe thua; nhánh hòa `1 vs 1 vs 1` đều `BOUNCED_TILE`).
 20. Mục tiêu rời đi thành công.
 21. Mục tiêu định rời đi nhưng bị Dội.
 22. Ngắt Bọc lót thường bởi Cận chiến.
@@ -355,7 +363,7 @@ Toàn bộ tùy chọn gói trong một object `MatchConfig`, lưu cùng trạng
 | --- | --- | --- |
 | **1. Bản đồ & Phòng** | Cỡ bản đồ; Slot trống; Ẩn danh; Chống AFK; Khán giả bị loại chat | `Nhỏ (5)` / `Vừa (7)` / `Đầy đủ (12)`; `Thành thị vô chủ` *(mặc định)* / `Bot AI` *(sau)*; `Ẩn tên thật` / `Hiện tên bạn bè`; `Bật (2 vòng → loại mẫu số; 4 vòng → tự đầu hàng; tự động tắt khi Pha 1 là Tự do)` / `Tắt`; `Tắt` / `Bật` |
 | **2. Thời gian & Thắng thua** | Pha 1; Pha 2; Giới hạn số vòng; Điều kiện thắng; Chống bế tắc & Vote Draw | `90s` / `3p` / `5p` / `10p` / `15p` / `Tự do`; `20s` / `30s` / `45s` / `60s`; `Không giới hạn` *(mặc định)* / `20` / `30` / `40` vòng; `Quá bán (50%+1)` *(mặc định)* / `60%` / `Tùy chỉnh (4 đến tổng Thành thị)` / `Diệt sạch`; `Bật (8 vòng không đổi chủ → hạ Vote Draw 2/3; 12 vòng → tự động Hòa)` *(mặc định)* / `Tắt` |
-| **3. Luật lõi & Bảo vật** | Vị trí sinh quân; Hệ thống Bảo vật; Nhịp rơi động; Trần điểm rơi cùng lúc; Túi đồ (sức chứa • hiển thị); Nội tại Thủ đô `+1`; Hiện sẵn loại Bảo vật ở Thành thị | `Chỉ 3 Thành thị quê nhà` *(mặc định)* / `Mọi Thành thị trống`; `Đầy đủ` / `Chỉ Thành thị` / `Tắt (Cổ điển)`; `Mỗi 2 vòng` *(mặc định)* / `Mỗi vòng` / `Tắt`; `1 / 2 / 3` *(mặc định 3)*; `1 / 2 / 3 món` *(mặc định 2)* • `Ẩn` / `Công khai`; `Bật` / `Tắt`; `Tắt` *(mặc định)* / `Bật` |
+| **3. Luật lõi & Bảo vật** | Chế độ quân số (`armyMode`); Vị trí sinh quân; Hệ thống Bảo vật; Nhịp rơi động; Trần điểm rơi cùng lúc; Túi đồ (sức chứa • hiển thị); Nội tại Thủ đô `+1`; Hiện sẵn loại Bảo vật ở Thành thị | `CLASSIC_CITY_LINKED` *(Theo số Thành, mặc định)* / `ELITE_CAP` *(Tinh binh, `eliteUnitCap: 3 / 4 / 5`, mặc định `4`)*; `Chỉ 3 Thành thị quê nhà` *(mặc định)* / `Mọi Thành thị trống`; `Đầy đủ` / `Chỉ Thành thị` / `Tắt (Cổ điển)`; `Mỗi 2 vòng` *(mặc định)* / `Mỗi vòng` / `Tắt`; `1 / 2 / 3` *(mặc định 3)*; `1 / 2 / 3 món` *(mặc định 2)* • `Ẩn` / `Công khai`; `Bật` / `Tắt`; `Tắt` *(mặc định)* / `Bật` |
 | **4. Ngoại giao** | Chat Kín; Chat Tổng | `Bật (nhóm 2–3)` / `Chỉ 1-1` / `Tắt`; `Bật` / `Tắt` *(chế độ Câm: nhìn cờ đoán ý)* |
 
 ### Bốn Preset chọn nhanh

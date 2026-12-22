@@ -783,6 +783,12 @@ components:
         - PHASE_2_RESOLVE
         - PHASE_2_BUILD_DISBAND
 
+    ArmyMode:
+      type: string
+      enum:
+        - CLASSIC_CITY_LINKED
+        - ELITE_CAP
+
     PresetId:
       type: string
       enum:
@@ -924,6 +930,8 @@ components:
         - winCondition
         - customWinThreshold
         - antiStalemateEnabled
+        - armyMode
+        - eliteUnitCap
         - spawnMode
         - relicMode
         - dynamicRelicCadence
@@ -984,6 +992,14 @@ components:
         antiStalemateEnabled:
           type: boolean
           default: true
+        armyMode:
+          $ref: '#/components/schemas/ArmyMode'
+          default: CLASSIC_CITY_LINKED
+        eliteUnitCap:
+          type: integer
+          enum: [3, 4, 5]
+          default: 4
+          description: "Giới hạn quân tối đa ở chế độ ELITE_CAP (mặc định 4; hồi sinh tối đa 1 quân/vòng, không giải tán)."
         spawnMode:
           type: string
           enum: [HOME_CITIES_ONLY, ALL_EMPTY_CITIES]
@@ -1064,6 +1080,12 @@ components:
           description: "Mốc Thành thị thắng tùy chỉnh: hợp lệ 4..24 cho Map 5, 4..32 cho Map 7, 4..52 cho Map 12; bắt buộc khác null khi winCondition = CUSTOM."
         antiStalemateEnabled:
           type: boolean
+        armyMode:
+          $ref: '#/components/schemas/ArmyMode'
+        eliteUnitCap:
+          type: integer
+          enum: [3, 4, 5]
+          description: "Giới hạn quân tối đa ở chế độ ELITE_CAP (hồi sinh tối đa 1 quân/vòng, không giải tán)."
         spawnMode:
           type: string
           enum: [HOME_CITIES_ONLY, ALL_EMPTY_CITIES]
@@ -1841,6 +1863,7 @@ components:
         - myOrders
         - myOrdersLocked
         - myPendingBuildDelta
+        - myPendingBuildProvinces
         - lockProgress
         - drawVoteStatus
         - stalemateCounter
@@ -1902,6 +1925,12 @@ components:
         myPendingBuildDelta:
           type: integer
           description: ">0 là số quân được sinh; <0 là số quân phải giải tán"
+        myPendingBuildProvinces:
+          type: array
+          items:
+            type: string
+          default: []
+          description: "Danh sách provinceId người chơi đã chọn để sinh/giải tán trong Pha 1 hiện tại."
         lockProgress:
           type: object
           additionalProperties: false
