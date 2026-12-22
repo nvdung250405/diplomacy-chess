@@ -57,16 +57,21 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
     await expect(pageB.locator("#layer-provinces path").first()).toBeVisible();
 
-    // 4b. Verify keyboard shortcuts modal ('?' / Esc) and tactical drawer ('O')
+    // 4b. Verify '?' opens MatchSettingsModal on Shortcuts tab ('Esc' closes)
+    // and Tactical Rail is visible by default on desktop ('O' toggles it)
     await pageA.keyboard.press("?");
-    await expect(pageA.getByRole("dialog", { name: /Bảng phím tắt/ })).toBeVisible();
+    const settingsDialog = pageA.getByRole("dialog");
+    await expect(settingsDialog).toBeVisible();
+    await expect(settingsDialog.getByText("Bảng phím tắt điều khiển")).toBeVisible();
     await pageA.keyboard.press("Escape");
-    await expect(pageA.getByRole("dialog", { name: /Bảng phím tắt/ })).toBeHidden();
+    await expect(settingsDialog).toBeHidden();
 
+    const tacticalRail = pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" });
+    await expect(tacticalRail).toBeVisible();
     await pageA.keyboard.press("o");
-    await expect(pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" })).toBeVisible();
+    await expect(tacticalRail).toBeHidden();
     await pageA.keyboard.press("o");
-    await expect(pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" })).toBeHidden();
+    await expect(tacticalRail).toBeVisible();
 
     // 5. Public TFT chat + Shift+Click province mention
     await pageA.getByRole("button", { name: "Enter" }).click();
@@ -117,8 +122,9 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
       expect(pageB.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
     ]);
 
-    // 8. Player B opens tactical drawer and surrenders -> both see Match Finished modal -> Full Replay bar
-    await pageB.getByRole("button", { name: /Mở bảng chiến thuật/ }).click();
+    // 8. Player B opens Settings modal -> Match tab -> Surrenders -> both see Match Finished modal -> Full Replay bar
+    await pageB.getByRole("button", { name: "Mở cài đặt và tiện ích trận đấu" }).click();
+    await pageB.getByRole("tab", { name: "Trận đấu" }).click();
     await pageB.getByRole("button", { name: "Đầu hàng" }).click();
     await pageB.getByRole("button", { name: "Xác nhận" }).click();
 

@@ -59,7 +59,6 @@ export interface MapBoardSvgHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
-  toggleLegend: () => void;
   toggleProvinceLabels: () => void;
 }
 
@@ -75,6 +74,7 @@ export interface MapBoardSvgProps {
   readonly draftOrders?: readonly OrderInput[];
   readonly lastRoundResolution?: RoundResolution | null;
   readonly showLastRoundOverlay?: boolean;
+  readonly showProvinceLabels?: boolean;
   readonly selectedUnitProvinceId?: string | null;
   readonly selectedAction?: ActionType;
   readonly selectedRelic?: RelicType | null;
@@ -108,7 +108,7 @@ function getWarlordInitials(warlordId: WarlordId): string {
   return `${prev[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
 }
 
-function buildStarPoints(cx: number, cy: number, outerR: number, innerR: number): string {
+export function buildStarPoints(cx: number, cy: number, outerR: number, innerR: number): string {
   const pts: string[] = [];
   for (let i = 0; i < 10; i += 1) {
     const angle = (-Math.PI / 2) + (i * Math.PI) / 5;
@@ -118,7 +118,7 @@ function buildStarPoints(cx: number, cy: number, outerR: number, innerR: number)
   return pts.join(" ");
 }
 
-function buildDiamondPoints(cx: number, cy: number, radius: number): string {
+export function buildDiamondPoints(cx: number, cy: number, radius: number): string {
   return [
     `${cx.toFixed(2)},${(cy - radius).toFixed(2)}`,
     `${(cx + radius).toFixed(2)},${cy.toFixed(2)}`,
@@ -232,7 +232,7 @@ const TerrainLayer = memo(function TerrainLayer({ geometry }: { readonly geometr
   );
 });
 
-const LEGEND_ITEMS: readonly { readonly color: string; readonly dashed?: boolean; readonly label: string }[] = [
+export const LEGEND_ITEMS: readonly { readonly color: string; readonly dashed?: boolean; readonly label: string }[] = [
   { color: ARROW_COLORS.PRIMARY_ATTACK, label: "Tiến công (nét liền)" },
   { color: ARROW_COLORS.SUPPORT_ATTACK, dashed: true, label: "Hỗ trợ (nét đứt)" },
   { color: ARROW_COLORS.TRAIN_OWN, label: "Nối quân (vào quân ta)" },
@@ -254,6 +254,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     draftOrders = [],
     lastRoundResolution = null,
     showLastRoundOverlay = false,
+    showProvinceLabels: controlledShowLabels,
     selectedUnitProvinceId = null,
     selectedAction = "ATTACK",
     selectedRelic = null,
@@ -270,8 +271,8 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredProvId, setHoveredProvId] = useState<string | null>(null);
-  const [legendOpen, setLegendOpen] = useState(false);
-  const [showProvinceLabels, setShowProvinceLabels] = useState(() => loadShowProvinceLabels(true));
+  const [internalShowLabels, setInternalShowLabels] = useState(() => loadShowProvinceLabels(true));
+  const showProvinceLabels = controlledShowLabels ?? internalShowLabels;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
@@ -308,12 +309,8 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     setPan((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
   }, []);
 
-  const toggleLegend = useCallback((): void => {
-    setLegendOpen((prev) => !prev);
-  }, []);
-
   const toggleProvinceLabels = useCallback((): void => {
-    setShowProvinceLabels((prev) => {
+    setInternalShowLabels((prev) => {
       const next = !prev;
       saveShowProvinceLabels(next);
       return next;
@@ -327,10 +324,9 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       zoomIn,
       zoomOut,
       resetView,
-      toggleLegend,
       toggleProvinceLabels,
     }),
-    [panBy, zoomIn, zoomOut, resetView, toggleLegend, toggleProvinceLabels],
+    [panBy, zoomIn, zoomOut, resetView, toggleProvinceLabels],
   );
 
   useEffect(() => {
@@ -1230,132 +1226,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           );
         })()}
 
-        {/* Color Legend Popover */}
-        {!isPreview && legendOpen && (
-          <div className="w-60 rounded-xl border border-amber-700/50 bg-slate-950/92 p-3 text-[11px] text-slate-200 shadow-2xl backdrop-blur-md">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-bold text-amber-200">Chú giải màu mũi tên</span>
-              <button
-                type="button"
-                onClick={() => setLegendOpen(false)}
-                aria-label="Đóng chú giải"
-                className="rounded px-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-            <ul className="space-y-1.5">
-              {LEGEND_ITEMS.map((item) => (
-                <li key={item.label} className="flex items-center gap-2 text-[10px]">
-                  <svg width="26" height="8" className="shrink-0">
-                    <line
-                      x1="0"
-                      y1="4"
-                      x2="24"
-                      y2="4"
-                      stroke={item.color}
-                      strokeWidth="2.6"
-                      strokeDasharray={item.dashed ? "5 3" : undefined}
-                    />
-                  </svg>
-                  <span className="text-slate-300">{item.label}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-2 border-t border-slate-800 pt-2">
-              <div className="mb-1.5 font-semibold text-amber-200">Biểu tượng trên bản đồ</div>
-              <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-[10px] text-slate-300">
-                <div className="flex items-center gap-1.5">
-                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
-                    <rect
-                      x="2.5"
-                      y="2.5"
-                      width="11"
-                      height="11"
-                      rx="2"
-                      fill="#f8fafc"
-                      stroke="#475569"
-                      strokeWidth="1.2"
-                    />
-                    <rect
-                      x="4.9"
-                      y="4.9"
-                      width="6.2"
-                      height="6.2"
-                      rx="0.8"
-                      fill="none"
-                      stroke="#475569"
-                      strokeOpacity="0.55"
-                      strokeWidth="0.9"
-                    />
-                  </svg>
-                  <span>Thành thị</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
-                    <polygon
-                      points={buildStarPoints(8, 8, 6.8, 3.25)}
-                      fill="#f8fafc"
-                      stroke="#3b2f21"
-                      strokeWidth="1.1"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span>Thủ đô (+1 thủ)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
-                    <circle
-                      cx="8"
-                      cy="8"
-                      r="5.6"
-                      fill="#ef4444"
-                      stroke="#7f1d1d"
-                      strokeWidth="1.4"
-                    />
-                    <circle
-                      cx="8"
-                      cy="8"
-                      r="4.1"
-                      fill="none"
-                      stroke="#ffffff"
-                      strokeOpacity="0.35"
-                      strokeWidth="0.8"
-                    />
-                  </svg>
-                  <span>Quân cờ</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
-                    <polygon
-                      points={buildDiamondPoints(8, 8, 6.4)}
-                      fill="#f59e0b"
-                      stroke="#78350f"
-                      strokeWidth="1.2"
-                      strokeLinejoin="round"
-                    />
-                    <text
-                      x="8"
-                      y="10.8"
-                      textAnchor="middle"
-                      fontSize="8"
-                      fontWeight="800"
-                      fill="#1e1b18"
-                    >
-                      ?
-                    </text>
-                  </svg>
-                  <span>Điểm rơi Bảo vật</span>
-                </div>
-              </div>
-              <div className="mt-2 text-[10px] text-slate-400">
-                • Ô trống (chấm) • Quân/Thành (vòng) • Chấm xanh (đã có lệnh)
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Zoom Controls + Legend Toggle */}
+        {/* Zoom Controls only (Legend & Province Labels moved to MatchSettingsModal) */}
         <div className="flex items-center gap-1 rounded-lg border border-amber-700/40 bg-slate-950/85 p-1 text-xs text-slate-100 shadow-lg backdrop-blur">
           <button
             type="button"
@@ -1387,39 +1258,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           >
             Vừa khung
           </button>
-          {!isPreview && (
-            <>
-              <div className="h-4 w-px bg-slate-700" />
-              <button
-                type="button"
-                onClick={toggleProvinceLabels}
-                aria-label="Bật tắt tên tỉnh trên bản đồ"
-                aria-pressed={showProvinceLabels}
-                title="Tên tỉnh (N)"
-                className={`rounded px-2 py-1 text-[11px] transition ${
-                  showProvinceLabels
-                    ? "bg-amber-500/25 text-amber-200"
-                    : "text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                Tên tỉnh <kbd className="ml-0.5 font-mono text-[9px] opacity-80">N</kbd>
-              </button>
-              <button
-                type="button"
-                onClick={toggleLegend}
-                aria-label="Bật tắt chú giải màu bản đồ"
-                aria-pressed={legendOpen}
-                title="Chú giải màu (L)"
-                className={`rounded px-2 py-1 text-[11px] transition ${
-                  legendOpen
-                    ? "bg-amber-500/25 text-amber-200"
-                    : "text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                Chú giải <kbd className="ml-0.5 font-mono text-[9px] opacity-80">L</kbd>
-              </button>
-            </>
-          )}
         </div>
       </div>
     </div>

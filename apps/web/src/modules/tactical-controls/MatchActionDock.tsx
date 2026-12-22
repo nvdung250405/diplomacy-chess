@@ -10,24 +10,28 @@ export interface MatchActionDockProps {
   readonly matchState: PlayerScopedMatchState;
   readonly coreState: CoreGameState;
   readonly buildSelection: readonly string[];
+  readonly draftOrderCount: number;
+  readonly myUnitCount: number;
   readonly isHost: boolean;
   readonly onLockOrders: () => void;
   readonly onUnlockOrders: () => void;
   readonly onForceAdvance: () => void;
   readonly onSubmitBuild: () => void;
-  readonly onVoteDraw: (accept: boolean) => void;
+  readonly onSelectNextUnorderedUnit?: () => void;
 }
 
 export function MatchActionDock({
   matchState,
   coreState,
   buildSelection,
+  draftOrderCount,
+  myUnitCount,
   isHost,
   onLockOrders,
   onUnlockOrders,
   onForceAdvance,
   onSubmitBuild,
-  onVoteDraw,
+  onSelectNextUnorderedUnit,
 }: MatchActionDockProps) {
   const [pendingLockAction, setPendingLockAction] = useState<"lock" | "unlock" | null>(null);
   const lockTimeoutRef = useRef<number | null>(null);
@@ -72,6 +76,7 @@ export function MatchActionDock({
   const isPhase2 = matchState.currentPhase === "PHASE_2_BUILD_DISBAND";
 
   if (isPhase1) {
+    const allUnitsOrdered = myUnitCount > 0 && draftOrderCount >= myUnitCount;
     return (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-amber-700/50 bg-slate-950/88 px-3 py-2 text-xs shadow-2xl backdrop-blur-md">
         {matchState.myOrdersLocked ? (
@@ -98,15 +103,16 @@ export function MatchActionDock({
 
         <button
           type="button"
-          onClick={() => onVoteDraw(matchState.drawVoteStatus.myVote !== true)}
-          className={`rounded-xl border px-3 py-1.5 font-medium transition ${
-            matchState.drawVoteStatus.myVote === true
-              ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
-              : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+          disabled={matchState.myOrdersLocked || myUnitCount === 0}
+          onClick={onSelectNextUnorderedUnit}
+          title="Chọn quân chưa có lệnh kế tiếp (Tab)"
+          className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
+            allUnitsOrdered
+              ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/50"
+              : "border-amber-500/60 bg-amber-950/45 text-amber-200 hover:bg-amber-900/50"
           }`}
-          title="Đề xuất hoặc rút phiếu Hòa"
         >
-          Hòa ({matchState.drawVoteStatus.yesVotes}/{matchState.drawVoteStatus.requiredVotes})
+          Lệnh: {draftOrderCount}/{myUnitCount}
         </button>
 
         {isHost && matchState.config.phase1Duration === "UNLIMITED" && (

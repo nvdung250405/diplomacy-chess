@@ -6,6 +6,7 @@ import {
   getPlayerStatusLabel,
   getRelicAvailability,
   pickNextUnitByTab,
+  resolveShortcutCode,
   sortTargetsClockwise,
 } from "./helpers.js";
 
@@ -120,5 +121,12 @@ describe("tactical-controls helpers", () => {
 
     // Missing origin coordinate falls back cleanly to original order
     expect(sortTargetsClockwise("missing", noOrigin, coords)).toEqual(noOrigin);
+  });
+
+  it("resolveShortcutCode prefers physical ev.code over Telex-transformed ev.key", () => {
+    expect(resolveShortcutCode({ code: "KeyO", key: "ô" })).toBe("KeyO");
+    expect(resolveShortcutCode({ code: "KeyW", key: "ư" })).toBe("KeyW");
+    expect(resolveShortcutCode({ code: "", key: "o" })).toBe("o");
+    expect(resolveShortcutCode({ code: "   ", key: "?" })).toBe("?");
   });
 });

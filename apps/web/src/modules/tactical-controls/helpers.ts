@@ -15,6 +15,15 @@ export const ALL_RELICS: readonly RelicType[] = [
   "CO_LOA_SEAL",
 ];
 
+/**
+ * Resolves a keyboard shortcut token favoring physical `ev.code` so Vietnamese IMEs
+ * (Telex/VNI, e.g. `oo` -> `ô`) never swallow hotkeys like `KeyO`.
+ * Falls back to `ev.key` when `ev.code` is empty.
+ */
+export function resolveShortcutCode(ev: Pick<KeyboardEvent, "code" | "key">): string {
+  return ev.code && ev.code.trim().length > 0 ? ev.code : ev.key;
+}
+
 export function getRelicLabel(relic: RelicType): string {
   switch (relic) {
     case "IRON_HORSE":

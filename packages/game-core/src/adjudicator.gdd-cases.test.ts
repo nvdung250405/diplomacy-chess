@@ -609,7 +609,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(nextState.cities.find((c) => c.provinceId === "cityB")?.ownerWarlordId).toBe(B);
   });
 
-  it("Case 18: Crossbow-only wins empty tile -> enemy bounces, tile stays empty", () => {
+  it("Case 18: Crossbow-only wins empty tile -> enemy vanguard destroyed, tile stays empty", () => {
     const state = makeState({
       provinces: [makeProv("a1"), makeProv("a2"), makeProv("b1"), makeProv("empty")],
       edges: [landEdge("a1", "empty"), landEdge("a2", "empty"), landEdge("b1", "empty")],
@@ -630,11 +630,13 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       hooks: FullRelicPlugin,
       rng: mulberry32(18),
     });
-    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(resolution.destroyedUnits).toEqual([{ provinceId: "b1", warlordId: B }]);
+    expect(unitAt(nextState, "b1")).toBeUndefined();
     expect(unitAt(nextState, "empty")).toBeUndefined();
   });
 
-  it("Case 19: Three-way contested tile -> equal tie bounces all; unique highest wins", () => {
+  it("Case 19: Three-way contested tile -> equal tie bounces all; unique highest destroys losing vanguards", () => {
     const tieState = makeState({
       provinces: [makeProv("a1"), makeProv("b1"), makeProv("c1"), makeProv("mid")],
       edges: [landEdge("a1", "mid"), landEdge("b1", "mid"), landEdge("c1", "mid")],
@@ -655,8 +657,12 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(19),
     });
     expect(unitAt(tieRes.nextState, "mid")).toBeUndefined();
+    expect(tieRes.resolution.destroyedUnits).toHaveLength(0);
+    expect(outcomeOf(tieRes.resolution, "a1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(tieRes.resolution, "b1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(tieRes.resolution, "c1")?.status).toBe("BOUNCED_TILE");
 
-    // Unique highest winner: 2 vs 1 vs 1 -> A takes mid
+    // Unique highest winner: 2 vs 1 vs 1 -> A takes mid, B & C vanguards destroyed
     const winState = makeState({
       provinces: [
         makeProv("a1"),
@@ -691,8 +697,12 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     });
     expect(unitAt(winRes.nextState, "mid")).toBe(A);
     expect(outcomeOf(winRes.resolution, "a1")?.movedTo).toBe("mid");
-    expect(outcomeOf(winRes.resolution, "b1")?.status).toBe("BOUNCED_TILE");
-    expect(outcomeOf(winRes.resolution, "c1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(winRes.resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(winRes.resolution, "c1")?.status).toBe("DESTROYED");
+    expect(winRes.resolution.destroyedUnits).toEqual([
+      { provinceId: "b1", warlordId: B },
+      { provinceId: "c1", warlordId: C },
+    ]);
   });
 
   it("Case 20: Target leaves successfully -> attacker enters vacated tile", () => {
@@ -1454,5 +1464,141 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(resolution.destroyedUnits).toEqual([{ provinceId: "a1", warlordId: A }]);
     // Because the order was invalid (INVALID_FALLBACK), CO_LOA_SEAL must NOT be consumed!
     expect(nextState.relicBags[A]).toEqual(["CO_LOA_SEAL"]);
+  });
+
+  it("Overwhelm empty tile: Melee + Crossbow (2) vs Melee (1) + Train destroys loser vanguard and keeps Train BLOCKED_DOMINO", () => {
+    const state = makeState({
+      provinces: [
+        makeProv("a1"),
+        makeProv("a2"),
+        makeProv("b1"),
+        makeProv("b2"),
+        makeProv("empty"),
+      ],
+      edges: [
+        landEdge("a1", "empty"),
+        landEdge("a2", "empty"),
+        landEdge("b1", "empty"),
+        landEdge("b2", "b1"),
+      ],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "a2", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+        { provinceId: "b2", warlordId: B },
+      ],
+      relicBags: { [A]: ["MAGIC_CROSSBOW"] },
+    });
+
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "empty", null, 0),
+        order(A, "a2", "ATTACK", "empty", "MAGIC_CROSSBOW", 1),
+        order(B, "b1", "ATTACK", "empty", null, 0),
+        order(B, "b2", "ATTACK", "b1", null, 1),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(43),
+    });
+
+    expect(unitAt(nextState, "empty")).toBe(A);
+    expect(outcomeOf(resolution, "a1")?.movedTo).toBe("empty");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "b2")?.status).toBe("BLOCKED_DOMINO");
+    expect(resolution.destroyedUnits).toEqual([{ provinceId: "b1", warlordId: B }]);
+    expect(unitAt(nextState, "b1")).toBeUndefined();
+    expect(unitAt(nextState, "b2")).toBe(B);
+  });
+
+  it("Overwhelm empty tile: 2 vs 2 tie destroys no one and bounces all units", () => {
+    const state = makeState({
+      provinces: [
+        makeProv("a1"),
+        makeProv("a2"),
+        makeProv("b1"),
+        makeProv("b2"),
+        makeProv("empty"),
+      ],
+      edges: [
+        landEdge("a1", "empty"),
+        landEdge("a2", "empty"),
+        landEdge("b1", "empty"),
+        landEdge("b2", "empty"),
+      ],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "a2", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+        { provinceId: "b2", warlordId: B },
+      ],
+    });
+
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "empty", null, 0),
+        order(A, "a2", "ATTACK", "empty", null, 1),
+        order(B, "b1", "ATTACK", "empty", null, 0),
+        order(B, "b2", "ATTACK", "empty", null, 1),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(44),
+    });
+
+    expect(unitAt(nextState, "empty")).toBeUndefined();
+    expect(resolution.destroyedUnits).toHaveLength(0);
+    expect(outcomeOf(resolution, "a1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(resolution, "a2")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(resolution, "b2")?.status).toBe("BOUNCED_TILE");
+  });
+
+  it("Overwhelm empty tile: 3 vs 2 destroys only loser vanguard (smallest orderIndex) while second loser unit survives", () => {
+    const state = makeState({
+      provinces: [
+        makeProv("a1"),
+        makeProv("a2"),
+        makeProv("a3"),
+        makeProv("b1"),
+        makeProv("b2"),
+        makeProv("empty"),
+      ],
+      edges: [
+        landEdge("a1", "empty"),
+        landEdge("a2", "empty"),
+        landEdge("a3", "empty"),
+        landEdge("b1", "empty"),
+        landEdge("b2", "empty"),
+      ],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "a2", warlordId: A },
+        { provinceId: "a3", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+        { provinceId: "b2", warlordId: B },
+      ],
+    });
+
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "empty", null, 0),
+        order(A, "a2", "ATTACK", "empty", null, 1),
+        order(A, "a3", "ATTACK", "empty", null, 2),
+        order(B, "b2", "ATTACK", "empty", null, 0), // vanguard (orderIndex 0)
+        order(B, "b1", "ATTACK", "empty", null, 1), // rear support (orderIndex 1)
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(45),
+    });
+
+    expect(unitAt(nextState, "empty")).toBe(A);
+    expect(outcomeOf(resolution, "a1")?.movedTo).toBe("empty");
+    expect(outcomeOf(resolution, "b2")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_TILE");
+    expect(resolution.destroyedUnits).toEqual([{ provinceId: "b2", warlordId: B }]);
+    expect(unitAt(nextState, "b2")).toBeUndefined();
+    expect(unitAt(nextState, "b1")).toBe(B);
   });
 });

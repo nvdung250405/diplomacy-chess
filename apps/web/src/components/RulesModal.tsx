@@ -5,15 +5,15 @@ export interface RulesModalProps {
   readonly onClose: () => void;
 }
 
-type RulesTabId = "TARGET" | "PHASES" | "COMBAT" | "RELICS" | "DIPLOMACY";
+export type RulesTabId = "TARGET" | "PHASES" | "COMBAT" | "RELICS" | "DIPLOMACY";
 
-interface RulesTab {
+export interface RulesTab {
   readonly id: RulesTabId;
   readonly label: string;
   readonly items: readonly { readonly icon: string; readonly title: string; readonly detail: string }[];
 }
 
-const RULES_TABS: readonly RulesTab[] = [
+export const RULES_TABS: readonly RulesTab[] = [
   {
     id: "TARGET",
     label: "Mục tiêu",
@@ -64,6 +64,11 @@ const RULES_TABS: readonly RulesTab[] = [
         icon: "⚔",
         title: "Công > Thủ mới thắng",
         detail: "Bằng sức công/thủ sẽ bật lại (hòa trên cạnh hoặc trên ô).",
+      },
+      {
+        icon: "💥",
+        title: "Tranh chấp ô trống",
+        detail: "Hòa sức công sẽ bật về; một phe thắng lớn hơn sẽ tiêu diệt quân tiên phong (#1) của bên thua.",
       },
       {
         icon: "★",

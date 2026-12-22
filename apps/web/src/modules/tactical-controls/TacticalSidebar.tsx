@@ -14,11 +14,9 @@ export interface TacticalSidebarProps {
   readonly mapSnapshot: MapSnapshotV25;
   readonly matchState: PlayerScopedMatchState;
   readonly draftOrders: readonly OrderInput[];
-  readonly showLastRoundOverlay: boolean;
+  readonly myUnitCount: number;
   readonly onReorderOrder: (fromIdx: number, toIdx: number) => void;
   readonly onRemoveOrder: (unitProvinceId: string) => void;
-  readonly onSurrender: () => void;
-  readonly onToggleLastRoundOverlay: (show: boolean) => void;
   readonly onReportFaction?: (warlordId: WarlordId, displayName: string) => void;
 }
 
@@ -28,14 +26,15 @@ export function TacticalSidebar({
   mapSnapshot,
   matchState,
   draftOrders,
-  showLastRoundOverlay,
+  myUnitCount,
   onReorderOrder,
   onRemoveOrder,
-  onSurrender,
-  onToggleLastRoundOverlay,
   onReportFaction,
 }: TacticalSidebarProps) {
-  const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [scoreboardExpanded, setScoreboardExpanded] = useState(true);
+  const [ordersExpanded, setOrdersExpanded] = useState(true);
+  const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   const provinceNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -43,159 +42,99 @@ export function TacticalSidebar({
     return map;
   }, [mapSnapshot]);
 
+  const sortedFactions = useMemo(() => {
+    return [...matchState.factions].sort((a, b) => {
+      if (a.status === "ALIVE" && b.status !== "ALIVE") return -1;
+      if (a.status !== "ALIVE" && b.status === "ALIVE") return 1;
+      if (b.cityCount !== a.cityCount) return b.cityCount - a.cityCount;
+      if (b.unitCount !== a.unitCount) return b.unitCount - a.unitCount;
+      return a.warlordId < b.warlordId ? -1 : a.warlordId > b.warlordId ? 1 : 0;
+    });
+  }, [matchState.factions]);
+
   if (!isOpen) return null;
 
   const isPlayer = matchState.viewerRole === "PLAYER" && matchState.myWarlordId !== null;
-  const isPhase1 = matchState.currentPhase === "PHASE_1_ACTION" && matchState.matchStatus === "ACTIVE";
+  const isPhase1 =
+    matchState.currentPhase === "PHASE_1_ACTION" && matchState.matchStatus === "ACTIVE";
+  const remainingUnordered = Math.max(0, myUnitCount - draftOrders.length);
+  const canDrag = !matchState.myOrdersLocked;
+
+  const clearDrag = (): void => {
+    setDragFromIdx(null);
+    setDragOverIdx(null);
+  };
 
   return (
     <aside
       aria-label="Bảng chiến thuật và sứ quân"
-      className="fixed top-14 right-4 bottom-20 z-35 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 overflow-y-auto rounded-2xl border border-amber-700/50 bg-slate-900/95 p-3.5 text-xs shadow-2xl backdrop-blur-md"
+      className="pointer-events-none fixed top-14 right-3 bottom-20 z-25 flex w-64 max-w-[calc(100vw-1.5rem)] flex-col gap-2 text-xs"
     >
-      {/* Drawer Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-        <h2 className="font-bold text-amber-200">Chiến thuật & Sứ quân</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Đóng bảng chiến thuật"
-          title="Đóng (O / Esc)"
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
-        >
-          ✕
-        </button>
-      </div>
+      {/* Block 1: TFT Scoreboard */}
+      <section className="pointer-events-auto flex max-h-[52%] flex-col overflow-hidden rounded-xl border border-amber-800/45 bg-slate-950/80 shadow-xl backdrop-blur-md">
+        <div className="flex items-center justify-between border-b border-slate-800/80 px-2.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => setScoreboardExpanded((prev) => !prev)}
+            aria-expanded={scoreboardExpanded}
+            className="flex flex-1 items-center gap-1.5 text-left font-bold text-amber-200 hover:text-amber-100"
+          >
+            <span className="text-[10px] text-slate-400">{scoreboardExpanded ? "▾" : "▸"}</span>
+            <span>Bảng Sứ quân</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng bảng chiến thuật"
+            title="Thu gọn (O)"
+            className="flex h-5 w-5 items-center justify-center rounded text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            »
+          </button>
+        </div>
 
-      {/* Phase 1 Draft Orders */}
-      {isPlayer && isPhase1 && (
-        <section className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-bold text-amber-200">Lệnh nháp ({draftOrders.length})</h3>
-            {matchState.myOrdersLocked && (
-              <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                ĐÃ KHÓA
-              </span>
-            )}
-          </div>
-
-          {draftOrders.length === 0 ? (
-            <p className="py-1.5 text-[11px] text-slate-400">
-              Chọn quân hoặc nhấn <kbd className="font-mono text-amber-200">Tab</kbd> (mặc định Tự thủ).
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {draftOrders.map((order, idx) => (
-                <div
-                  key={order.unitProvinceId}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5"
+        {scoreboardExpanded && (
+          <ul className="space-y-0.5 overflow-y-auto p-1.5">
+            {sortedFactions.map((faction) => {
+              const wl = WARLORD_MAP[faction.warlordId];
+              const isMe = faction.warlordId === matchState.myWarlordId;
+              const isAlive = faction.status === "ALIVE";
+              return (
+                <li
+                  key={faction.warlordId}
+                  title={`${faction.displayName} • ${getPlayerStatusLabel(faction.status)}`}
+                  className={`group flex items-center justify-between gap-1.5 rounded-lg px-2 py-1 transition ${
+                    isMe
+                      ? "border border-amber-500/45 bg-amber-950/35"
+                      : isAlive
+                        ? "border border-transparent hover:bg-slate-900/85"
+                        : "border border-transparent opacity-50"
+                  }`}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-slate-100">
-                      <span className="mr-1 font-mono text-amber-400">#{idx + 1}</span>
-                      {provinceNameById.get(order.unitProvinceId) ?? order.unitProvinceId} →{" "}
-                      {provinceNameById.get(order.targetProvinceId) ?? order.targetProvinceId}
-                    </div>
-                    <div className="text-[10px] text-slate-400">
-                      {getActionLabel(order.actionType)}
-                      {order.relic ? ` • ${getRelicLabel(order.relic)}` : ""}
-                    </div>
-                  </div>
-                  {!matchState.myOrdersLocked && (
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => onReorderOrder(idx, idx - 1)}
-                        className="flex min-h-7 min-w-7 items-center justify-center rounded text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                        title="Tăng thứ tự ưu tiên"
-                        aria-label={`Tăng thứ tự ưu tiên lệnh ${idx + 1}`}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === draftOrders.length - 1}
-                        onClick={() => onReorderOrder(idx, idx + 1)}
-                        className="flex min-h-7 min-w-7 items-center justify-center rounded text-slate-300 hover:bg-slate-800 disabled:opacity-30"
-                        title="Giảm thứ tự ưu tiên"
-                        aria-label={`Giảm thứ tự ưu tiên lệnh ${idx + 1}`}
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveOrder(order.unitProvinceId)}
-                        className="flex min-h-7 min-w-7 items-center justify-center rounded text-rose-300 hover:bg-rose-950"
-                        title="Xóa lệnh"
-                        aria-label={`Xóa lệnh ${idx + 1}`}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Last Round Resolution Overlay Toggle */}
-      {matchState.lastRoundResolution && (
-        <button
-          type="button"
-          onClick={() => onToggleLastRoundOverlay(!showLastRoundOverlay)}
-          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left font-medium transition ${
-            showLastRoundOverlay
-              ? "border-amber-500 bg-amber-500/20 text-amber-200"
-              : "border-slate-800 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
-          }`}
-        >
-          <span>
-            {showLastRoundOverlay ? "✓ Đang xem" : "Xem"} lớp kết quả vòng{" "}
-            {matchState.lastRoundResolution.roundNumber}
-          </span>
-          <kbd className="rounded border border-slate-600 bg-slate-800 px-1 font-mono text-[9px] text-slate-300">
-            V
-          </kbd>
-        </button>
-      )}
-
-      {/* Factions Overview */}
-      <section className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
-        <h3 className="mb-2 font-bold text-amber-100">Bảng Sứ quân</h3>
-        <div className="space-y-1.5">
-          {matchState.factions.map((faction) => {
-            const wl = WARLORD_MAP[faction.warlordId];
-            return (
-              <div
-                key={faction.warlordId}
-                className={`rounded-lg border px-2.5 py-2 ${
-                  faction.status === "ALIVE"
-                    ? "border-slate-800 bg-slate-900/90"
-                    : "border-slate-800/60 bg-slate-950/60 opacity-60"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 truncate">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/40"
                       style={{ backgroundColor: wl.color }}
                     />
-                    <span className="truncate font-semibold text-slate-100">
+                    <span className="truncate text-[11px] font-medium text-slate-100">
                       {faction.displayName}
                     </span>
+                    {faction.consecutiveAfkRounds > 0 && (
+                      <span className="shrink-0 rounded bg-rose-950/90 px-1 font-mono text-[9px] font-bold text-rose-300">
+                        AFK
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-amber-300">
-                      {faction.cityCount} thành / {faction.unitCount} quân
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="font-mono text-[10px] font-semibold text-amber-200">
+                      {faction.cityCount}■ {faction.unitCount}⚔
                     </span>
-                    {onReportFaction && faction.warlordId !== matchState.myWarlordId && (
+                    {onReportFaction && !isMe && (
                       <button
                         type="button"
                         onClick={() => onReportFaction(faction.warlordId, faction.displayName)}
-                        className="flex min-h-7 min-w-7 items-center justify-center rounded text-[11px] text-slate-400 hover:bg-rose-950 hover:text-rose-300"
+                        className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 opacity-0 transition hover:bg-rose-950 hover:text-rose-300 group-hover:opacity-100 focus:opacity-100"
                         title="Báo cáo sứ quân này"
                         aria-label={`Báo cáo sứ quân ${faction.displayName}`}
                       >
@@ -203,64 +142,148 @@ export function TacticalSidebar({
                       </button>
                     )}
                   </div>
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                  <span>{getPlayerStatusLabel(faction.status)}</span>
-                  {faction.consecutiveAfkRounds > 0 && (
-                    <span className="rounded bg-rose-950 px-1.5 py-0.2 text-rose-300">
-                      AFK {faction.consecutiveAfkRounds}
-                    </span>
-                  )}
-                  {faction.publicRelicBag && faction.publicRelicBag.length > 0 && (
-                    <span className="text-amber-300">
-                      {faction.publicRelicBag.map(getRelicLabel).join(", ")}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
-      {/* Surrender */}
-      {isPlayer && matchState.matchStatus === "ACTIVE" && (
-        <div className="mt-auto pt-1">
-          {!confirmSurrender ? (
+      {/* Block 2: Draft Orders */}
+      {isPlayer && isPhase1 && (
+        <section className="pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-xl border border-amber-800/45 bg-slate-950/80 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between border-b border-slate-800/80 px-2.5 py-1.5">
             <button
               type="button"
-              onClick={() => setConfirmSurrender(true)}
-              className="w-full rounded-lg border border-rose-800/60 bg-rose-950/30 py-1.5 text-rose-300 hover:bg-rose-900/40"
+              onClick={() => setOrdersExpanded((prev) => !prev)}
+              aria-expanded={ordersExpanded}
+              className="flex flex-1 items-center gap-1.5 text-left font-bold text-amber-200 hover:text-amber-100"
             >
-              Đầu hàng
+              <span className="text-[10px] text-slate-400">{ordersExpanded ? "▾" : "▸"}</span>
+              <span>
+                Lệnh nháp ({draftOrders.length}/{myUnitCount} quân)
+              </span>
             </button>
-          ) : (
-            <div className="rounded-lg border border-rose-600/70 bg-rose-950/60 p-2.5">
-              <p className="mb-2 text-[11px] text-rose-100">
-                Chấp nhận đầu hàng? (Quân bị xóa, chuyển sang Khán giả)
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmSurrender(false)}
-                  className="flex-1 rounded bg-slate-800 py-1 text-slate-200 hover:bg-slate-700"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmSurrender(false);
-                    onSurrender();
-                  }}
-                  className="flex-1 rounded bg-rose-600 py-1 font-bold text-white hover:bg-rose-500"
-                >
-                  Xác nhận
-                </button>
-              </div>
+            {matchState.myOrdersLocked && (
+              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                ĐÃ KHÓA
+              </span>
+            )}
+          </div>
+
+          {ordersExpanded && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              {draftOrders.length === 0 ? (
+                <p className="px-1.5 py-1 text-[11px] text-slate-400">
+                  Chưa có lệnh • <kbd className="font-mono text-amber-200">Tab</kbd> để chọn quân
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {draftOrders.map((order, idx) => {
+                    const isDropTarget =
+                      dragOverIdx === idx && dragFromIdx !== null && dragFromIdx !== idx;
+                    return (
+                      <div
+                        key={order.unitProvinceId}
+                        draggable={canDrag}
+                        onDragStart={(ev) => {
+                          if (!canDrag) return;
+                          setDragFromIdx(idx);
+                          ev.dataTransfer.effectAllowed = "move";
+                          ev.dataTransfer.setData("text/plain", String(idx));
+                        }}
+                        onDragOver={(ev) => {
+                          if (!canDrag || dragFromIdx === null) return;
+                          ev.preventDefault();
+                          ev.dataTransfer.dropEffect = "move";
+                          if (dragOverIdx !== idx) setDragOverIdx(idx);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverIdx === idx) setDragOverIdx(null);
+                        }}
+                        onDrop={(ev) => {
+                          if (!canDrag) return;
+                          ev.preventDefault();
+                          const from = dragFromIdx;
+                          clearDrag();
+                          if (from !== null && from !== idx) {
+                            onReorderOrder(from, idx);
+                          }
+                        }}
+                        onDragEnd={clearDrag}
+                        className={`flex items-center gap-1 rounded-lg border bg-slate-900/90 px-1.5 py-1 transition ${
+                          isDropTarget
+                            ? "border-amber-400 ring-1 ring-amber-400/60"
+                            : dragFromIdx === idx
+                              ? "border-amber-500/60 opacity-60"
+                              : "border-slate-800"
+                        }`}
+                      >
+                        {canDrag && (
+                          <span
+                            title="Kéo thả để đổi thứ tự ưu tiên"
+                            className="shrink-0 cursor-grab select-none px-0.5 text-[11px] leading-none text-slate-500 hover:text-amber-300 active:cursor-grabbing"
+                          >
+                            ⋮⋮
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[11px] font-semibold text-slate-100">
+                            <span className="mr-1 font-mono text-amber-400">#{idx + 1}</span>
+                            {provinceNameById.get(order.unitProvinceId) ?? order.unitProvinceId} →{" "}
+                            {provinceNameById.get(order.targetProvinceId) ?? order.targetProvinceId}
+                          </div>
+                          <div className="truncate text-[9px] text-slate-400">
+                            {getActionLabel(order.actionType)}
+                            {order.relic ? ` • ${getRelicLabel(order.relic)}` : ""}
+                          </div>
+                        </div>
+                        {canDrag && (
+                          <div className="flex shrink-0 items-center">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => onReorderOrder(idx, idx - 1)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                              title="Tăng thứ tự ưu tiên"
+                              aria-label={`Tăng thứ tự ưu tiên lệnh ${idx + 1}`}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === draftOrders.length - 1}
+                              onClick={() => onReorderOrder(idx, idx + 1)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                              title="Giảm thứ tự ưu tiên"
+                              aria-label={`Giảm thứ tự ưu tiên lệnh ${idx + 1}`}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveOrder(order.unitProvinceId)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-rose-300 hover:bg-rose-950"
+                              title="Xóa lệnh"
+                              aria-label={`Xóa lệnh ${idx + 1}`}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {remainingUnordered > 0 && (
+                    <p className="px-1 pt-0.5 text-[10px] text-amber-300/85">
+                      Còn {remainingUnordered} quân mặc định Tự thủ
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
-        </div>
+        </section>
       )}
     </aside>
   );
