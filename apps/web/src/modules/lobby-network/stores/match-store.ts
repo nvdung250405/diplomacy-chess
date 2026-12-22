@@ -156,6 +156,7 @@ export interface MatchStoreState {
   selectedAction: ActionType;
   selectedRelic: RelicType | null;
   buildSelection: string[];
+  buildSubmittedRound: number | null;
   showLastRoundOverlay: boolean;
 
   enterMatch(matchId: string): Promise<boolean>;
@@ -178,8 +179,11 @@ export interface MatchStoreState {
   bindSocketEvents(): () => void;
 }
 
-function applyIncomingMatchState(
-  prev: MatchStoreState,
+export function applyIncomingMatchState(
+  prev: Pick<
+    MatchStoreState,
+    "matchState" | "buildSelection" | "buildSubmittedRound" | "selectedUnitProvinceId" | "selectedRelic"
+  >,
   incoming: PlayerScopedMatchState,
 ): Partial<MatchStoreState> {
   const sameRound =
@@ -192,8 +196,9 @@ function applyIncomingMatchState(
     clockOffsetMs: computeClockOffsetMs(incoming.serverTime, Date.now()),
     draftOrders: stripOrdersToInputs(incoming.myOrders),
     buildSelection: sameRound ? prev.buildSelection : [],
-    selectedUnitProvinceId:
-      incoming.currentPhase === "PHASE_1_ACTION" ? prev.selectedUnitProvinceId : null,
+    buildSubmittedRound: sameRound ? prev.buildSubmittedRound : null,
+    selectedUnitProvinceId: sameRound ? prev.selectedUnitProvinceId : null,
+    selectedRelic: sameRound ? prev.selectedRelic : null,
   };
 }
 
@@ -212,6 +217,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   selectedAction: "ATTACK",
   selectedRelic: null,
   buildSelection: [],
+  buildSubmittedRound: null,
   showLastRoundOverlay: false,
 
   clearError() {
@@ -228,6 +234,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       selectedUnitProvinceId: null,
       selectedRelic: null,
       buildSelection: [],
+      buildSubmittedRound: null,
     });
     try {
       // Load immutable map once (cached inside ApiClient) and scoped state in parallel
@@ -264,6 +271,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       selectedAction: "ATTACK",
       selectedRelic: null,
       buildSelection: [],
+      buildSubmittedRound: null,
       showLastRoundOverlay: false,
       error: null,
     });
@@ -435,6 +443,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       });
       return;
     }
+    set({ buildSubmittedRound: matchState.currentRound });
     gameSocket.submitBuild(matchId, matchState.currentRound, buildSelection);
   },
 
@@ -504,7 +513,11 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     });
 
     const offErr = gameSocket.on("socket:error", (payload) => {
-      set({ lastSocketError: payload });
+      set((prev) => ({
+        lastSocketError: payload,
+        buildSubmittedRound:
+          payload.code === "ERR_INVALID_BUILD" ? null : prev.buildSubmittedRound,
+      }));
     });
 
     return () => {

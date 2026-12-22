@@ -323,9 +323,11 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
             <button
               key={ch.channelId}
               type="button"
-              onClick={() =>
-                isOpen ? closePrivateChannel(ch.channelId) : openPrivateChannel(ch.channelId)
-              }
+              onClick={(ev) => {
+                ev.currentTarget.blur();
+                if (isOpen) closePrivateChannel(ch.channelId);
+                else openPrivateChannel(ch.channelId);
+              }}
               title={title}
               className={`relative flex h-11 w-11 items-center justify-center rounded-full border-2 bg-slate-900 text-[11px] font-bold text-slate-100 shadow-lg transition hover:scale-105 ${
                 isOpen ? "ring-2 ring-amber-300/60" : ""
@@ -344,7 +346,10 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
 
         <button
           type="button"
-          onClick={() => setCreateOpen((prev) => !prev)}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            setCreateOpen((prev) => !prev);
+          }}
           className="flex h-10 items-center gap-1 rounded-full border border-amber-500/60 bg-slate-900/95 px-3 text-[11px] font-bold text-amber-200 shadow-lg hover:bg-slate-800"
         >
           <span>+</span>

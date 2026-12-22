@@ -194,7 +194,10 @@ export function PublicChatOverlay({
         </div>
         <button
           type="button"
-          onClick={() => setPublicExpanded(!publicExpanded)}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            setPublicExpanded(!publicExpanded);
+          }}
           className="rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-slate-800"
           title={publicExpanded ? "Thu gọn (Esc)" : "Mở chat (Enter)"}
         >
