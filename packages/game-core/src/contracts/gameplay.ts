@@ -183,6 +183,7 @@ export const PlayerScopedMatchStateSchema = z
     myOrders: z.array(OrderSchema),
     myOrdersLocked: z.boolean(),
     myPendingBuildDelta: z.number().int(),
+    myPendingBuildProvinces: z.array(z.string()).default([]),
     lockProgress: LockProgressSchema,
     drawVoteStatus: DrawVoteStatusSchema,
     stalemateCounter: z.number().int(),

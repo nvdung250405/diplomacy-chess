@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAP_SIZE_SPECS } from "./constants.js";
 import {
+  ArmyModeSchema,
   DynamicRelicCadenceSchema,
   EmptySlotsModeSchema,
   MapPresetCodeSchema,
@@ -33,6 +34,8 @@ export const MatchConfigBaseSchema = z
     customWinThreshold: z.number().int().min(4).max(52).nullable(),
     antiStalemateEnabled: z.boolean(),
     spawnMode: SpawnModeSchema,
+    armyMode: ArmyModeSchema.default("CLASSIC_CITY_LINKED"),
+    eliteUnitCap: z.union([z.literal(3), z.literal(4), z.literal(5)]).default(4),
     relicMode: RelicModeSchema,
     dynamicRelicCadence: DynamicRelicCadenceSchema,
     maxActiveRelicDrops: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -121,6 +124,8 @@ const BASE_STANDARD_CONFIG: MatchConfig = {
   customWinThreshold: null,
   antiStalemateEnabled: true,
   spawnMode: "HOME_CITIES_ONLY",
+  armyMode: "CLASSIC_CITY_LINKED",
+  eliteUnitCap: 4,
   relicMode: "FULL",
   dynamicRelicCadence: "EVERY_2_ROUNDS",
   maxActiveRelicDrops: 3,

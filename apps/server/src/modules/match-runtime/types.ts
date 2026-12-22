@@ -104,6 +104,7 @@ export interface PersistedLockedOrderRecord {
   readonly roundNumber: number;
   readonly warlordId: WarlordId;
   readonly orders: readonly Order[];
+  readonly buildProvinces?: readonly string[];
   readonly lockedAt: Date | null;
   readonly wasAfk: boolean;
 }

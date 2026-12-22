@@ -1,5 +1,7 @@
 import {
   createRelicPlugin,
+  getPendingBuildDelta,
+  getValidSpawnProvinces,
   getValidTargets,
   type RelicType,
   type RoundResolution,
@@ -173,6 +175,7 @@ export default function MatchWorkspace({
   const [replayLoading, setReplayLoading] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
   const [resolvedHostUserId, setResolvedHostUserId] = useState<string | null>(null);
+  const [disbandMode, setDisbandMode] = useState(false);
 
   const mapRef = useRef<MapBoardSvgHandle | null>(null);
   const replayAbortRef = useRef<AbortController | null>(null);
@@ -309,6 +312,52 @@ export default function MatchWorkspace({
     return matchState.cities.filter((c) => c.ownerWarlordId === matchState.myWarlordId).length;
   }, [matchState]);
 
+  const pendingBuildDelta = useMemo(() => {
+    if (!coreState || !matchState || matchState.viewerRole !== "PLAYER" || !matchState.myWarlordId) {
+      return 0;
+    }
+    return getPendingBuildDelta(coreState, matchState.myWarlordId);
+  }, [coreState, matchState]);
+
+  const validSpawnProvinceIds = useMemo(() => {
+    if (!coreState || !matchState || !matchState.myWarlordId || pendingBuildDelta <= 0) {
+      return [];
+    }
+    return getValidSpawnProvinces(coreState, matchState.myWarlordId);
+  }, [coreState, matchState, pendingBuildDelta]);
+
+  // Auto-exit disband mode when delta >= 0, round/phase changes, orders lock, or user selects a unit
+  useEffect(() => {
+    if (
+      pendingBuildDelta >= 0 ||
+      matchState?.currentPhase !== "PHASE_1_ACTION" ||
+      matchState?.myOrdersLocked ||
+      selectedUnitProvinceId !== null
+    ) {
+      setDisbandMode(false);
+    }
+  }, [
+    pendingBuildDelta,
+    matchState?.currentRound,
+    matchState?.currentPhase,
+    matchState?.myOrdersLocked,
+    selectedUnitProvinceId,
+  ]);
+
+  // Reset disband mode on round transitions even if delta stays negative
+  useEffect(() => {
+    setDisbandMode(false);
+  }, [matchState?.currentRound]);
+
+  const handleToggleDisbandMode = useCallback((): void => {
+    if (pendingBuildDelta >= 0 || matchState?.myOrdersLocked) return;
+    setDisbandMode((prev) => {
+      const next = !prev;
+      if (next) selectUnit(null);
+      return next;
+    });
+  }, [pendingBuildDelta, matchState?.myOrdersLocked, selectUnit]);
+
   const handleToggleProvinceLabels = useCallback((): void => {
     setShowProvinceLabels((prev) => {
       const next = !prev;
@@ -413,6 +462,11 @@ export default function MatchWorkspace({
         if (selectedUnitProvinceId !== null) {
           ev.preventDefault();
           selectUnit(null);
+          return;
+        }
+        if (disbandMode) {
+          ev.preventDefault();
+          setDisbandMode(false);
           return;
         }
         if (replayOpen) {
@@ -698,6 +752,7 @@ export default function MatchWorkspace({
     setPublicChatExpanded,
     selectedUnitProvinceId,
     selectedUnitCanCommand,
+    disbandMode,
     selectedAction,
     selectedRelic,
     draftOrders,
@@ -770,6 +825,29 @@ export default function MatchWorkspace({
     }
 
     if (matchState.currentPhase !== "PHASE_1_ACTION" || matchState.myOrdersLocked) {
+      return;
+    }
+
+    if (disbandMode && pendingBuildDelta < 0) {
+      const isOwnUnit = matchState.units.some(
+        (u) => u.provinceId === provinceId && u.warlordId === matchState.myWarlordId,
+      );
+      if (!isOwnUnit) return;
+      const alreadyMarked = buildSelection.includes(provinceId);
+      const required = Math.abs(pendingBuildDelta);
+      toggleBuildProvince(provinceId);
+      if (!alreadyMarked && buildSelection.length + 1 >= required) {
+        setDisbandMode(false);
+      }
+      return;
+    }
+
+    if (
+      selectedUnitProvinceId === null &&
+      pendingBuildDelta > 0 &&
+      (validSpawnProvinceIds.includes(provinceId) || buildSelection.includes(provinceId))
+    ) {
+      toggleBuildProvince(provinceId);
       return;
     }
 
@@ -879,6 +957,9 @@ export default function MatchWorkspace({
           selectedAction={selectedAction}
           selectedRelic={selectedRelic}
           buildSelection={buildSelection}
+          disbandMode={disbandMode}
+          pendingBuildDelta={pendingBuildDelta}
+          validSpawnProvinceIds={validSpawnProvinceIds}
           keyboardTargetProvinceId={keyboardTargetProvinceId}
           onProvinceClick={handleProvinceClick}
           onProvinceShiftClick={handleProvinceShiftClick}
@@ -943,10 +1024,14 @@ export default function MatchWorkspace({
             draftOrderCount={draftOrders.length}
             myUnitCount={myUnitProvinceIds.length}
             isHost={isHost}
+            disbandMode={disbandMode}
+            pendingBuildDelta={pendingBuildDelta}
+            validSpawnProvinceIds={validSpawnProvinceIds}
             onLockOrders={lockOrders}
             onUnlockOrders={unlockOrders}
             onForceAdvance={forceAdvance}
             onSubmitBuild={submitBuildDisband}
+            onToggleDisbandMode={handleToggleDisbandMode}
             onSelectNextUnorderedUnit={handleSelectNextUnorderedUnit}
           />
         )}

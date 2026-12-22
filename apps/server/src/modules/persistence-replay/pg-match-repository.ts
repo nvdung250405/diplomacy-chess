@@ -217,6 +217,7 @@ export class PgMatchRepository implements MatchRepository {
           roundNumber: lo.roundNumber,
           warlordId: lo.warlordId,
           orders: lo.ordersJson as Order[],
+          buildProvinces: lo.buildProvinces,
           lockedAt: lo.lockedAt,
           wasAfk: lo.wasAfk,
         })),
@@ -227,6 +228,7 @@ export class PgMatchRepository implements MatchRepository {
   }
 
   public async upsertLockedOrders(input: UpsertLockedOrdersInput): Promise<void> {
+    const buildProvinces = [...(input.buildProvinces ?? [])];
     await this.db
       .insert(roundOrders)
       .values({
@@ -234,6 +236,7 @@ export class PgMatchRepository implements MatchRepository {
         roundNumber: input.roundNumber,
         warlordId: input.warlordId,
         ordersJson: [...input.orders],
+        buildProvinces,
         lockedAt: input.lockedAt,
         wasAfk: input.wasAfk ?? false,
       })
@@ -241,6 +244,7 @@ export class PgMatchRepository implements MatchRepository {
         target: [roundOrders.matchId, roundOrders.roundNumber, roundOrders.warlordId],
         set: {
           ordersJson: [...input.orders],
+          buildProvinces,
           lockedAt: input.lockedAt,
           wasAfk: input.wasAfk ?? false,
         },

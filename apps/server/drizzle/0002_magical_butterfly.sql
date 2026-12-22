@@ -1,0 +1,1 @@
+ALTER TABLE "round_orders" ADD COLUMN IF NOT EXISTS "build_provinces" jsonb DEFAULT '[]'::jsonb NOT NULL;

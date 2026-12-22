@@ -186,6 +186,10 @@ export function projectPlayerScopedState(
     viewerRole === "PLAYER" && myWarlordId !== null
       ? getPendingBuildDelta(coreState, myWarlordId)
       : 0;
+  const myPendingBuildProvinces =
+    viewerRole === "PLAYER" && myWarlordId !== null
+      ? [...(match.buildSubmissions.get(myWarlordId) ?? [])]
+      : [];
   const myVote =
     viewerRole === "PLAYER" && myWarlordId !== null
       ? (match.drawVotes.get(myWarlordId) ?? null)
@@ -211,6 +215,7 @@ export function projectPlayerScopedState(
     myOrders,
     myOrdersLocked,
     myPendingBuildDelta,
+    myPendingBuildProvinces,
     lockProgress: getLockProgress(match),
     drawVoteStatus: {
       activeProposal: yesVotes > 0,

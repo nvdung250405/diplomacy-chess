@@ -202,6 +202,7 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
       roundNumber: 1,
       warlordId: factionA.id,
       orders: [firstOrder],
+      buildProvinces: [capitalAId],
       lockedAt: new Date(),
     });
     await matchRepo.upsertLockedOrders({
@@ -209,6 +210,7 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
       roundNumber: 1,
       warlordId: factionA.id,
       orders: [updatedOrder],
+      buildProvinces: [capitalAId],
       lockedAt: new Date(),
     });
 
@@ -217,6 +219,7 @@ describe("Real PostgreSQL & Drizzle Repositories (Staging)", () => {
     expect(bundle).toBeDefined();
     expect(bundle?.lockedOrdersForCurrentRound).toHaveLength(1);
     expect(bundle?.lockedOrdersForCurrentRound[0]?.orders[0]?.orderIndex).toBe(1);
+    expect(bundle?.lockedOrdersForCurrentRound[0]?.buildProvinces).toEqual([capitalAId]);
 
     // Transaction: persistRoundTransition + listRoundSnapshots + listMatchesByUser
     const startState: SerializedMatchState = {

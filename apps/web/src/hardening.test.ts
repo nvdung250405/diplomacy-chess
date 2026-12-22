@@ -410,6 +410,7 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
       myOrdersLocked: false,
       myRelicBag: [],
       myPendingBuildDelta: 1,
+      myPendingBuildProvinces: [],
       units: [],
       cities: [],
       dynamicRelicDrops: [],

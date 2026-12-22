@@ -14,10 +14,14 @@ export interface MatchActionDockProps {
   readonly draftOrderCount: number;
   readonly myUnitCount: number;
   readonly isHost: boolean;
+  readonly disbandMode?: boolean;
+  readonly pendingBuildDelta?: number;
+  readonly validSpawnProvinceIds?: readonly string[];
   readonly onLockOrders: () => void;
   readonly onUnlockOrders: () => void;
   readonly onForceAdvance: () => void;
   readonly onSubmitBuild: () => void;
+  readonly onToggleDisbandMode?: () => void;
   readonly onSelectNextUnorderedUnit?: () => void;
 }
 
@@ -29,10 +33,14 @@ export function MatchActionDock({
   draftOrderCount,
   myUnitCount,
   isHost,
+  disbandMode = false,
+  pendingBuildDelta,
+  validSpawnProvinceIds,
   onLockOrders,
   onUnlockOrders,
   onForceAdvance,
   onSubmitBuild,
+  onToggleDisbandMode,
   onSelectNextUnorderedUnit,
 }: MatchActionDockProps) {
   const [pendingLockAction, setPendingLockAction] = useState<"lock" | "unlock" | null>(null);
@@ -79,6 +87,15 @@ export function MatchActionDock({
 
   if (isPhase1) {
     const allUnitsOrdered = myUnitCount > 0 && draftOrderCount >= myUnitCount;
+    const delta = pendingBuildDelta ?? matchState.myPendingBuildDelta;
+    const validSpawns =
+      validSpawnProvinceIds ??
+      (matchState.myWarlordId && delta > 0
+        ? getValidSpawnProvinces(coreState, matchState.myWarlordId)
+        : []);
+    const requiredSpawnCount = delta > 0 ? Math.min(delta, validSpawns.length) : 0;
+    const requiredDisbandCount = delta < 0 ? Math.abs(delta) : 0;
+
     return (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-amber-700/50 bg-slate-950/88 px-3 py-2 text-xs shadow-2xl backdrop-blur-md">
         {matchState.myOrdersLocked ? (
@@ -129,6 +146,32 @@ export function MatchActionDock({
         >
           Lệnh: {draftOrderCount}/{myUnitCount}
         </button>
+
+        {requiredSpawnCount > 0 && (
+          <span
+            title="Click Thành trống có vòng xanh để đặt quân mới — quân mới đứng giữ thành vòng này"
+            className="rounded-xl border border-emerald-500/60 bg-emerald-950/50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-emerald-200"
+          >
+            + Sinh: {buildSelection.length}/{requiredSpawnCount}
+          </span>
+        )}
+
+        {requiredDisbandCount > 0 && (
+          <button
+            type="button"
+            disabled={matchState.myOrdersLocked}
+            aria-pressed={disbandMode}
+            onClick={onToggleDisbandMode}
+            title="Bật để click chọn quân cần giải tán trước khi phân xử"
+            className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
+              disbandMode
+                ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400/70"
+                : "border-rose-500/60 bg-rose-950/50 text-rose-200 hover:bg-rose-900/50"
+            }`}
+          >
+            − Giải tán: {buildSelection.length}/{requiredDisbandCount}
+          </button>
+        )}
 
         {isHost && matchState.config.phase1Duration === "UNLIMITED" && (
           <button

@@ -1,16 +1,16 @@
 import {
   MAP_SIZE_SPECS,
   PRESET_DEFINITIONS,
+  type ArmyMode,
   type MapSize,
   type MatchConfigPatch,
   type Phase1Duration,
-  type Phase2Duration,
   type PresetId,
   type RelicMode,
   type SpawnMode,
   type WinCondition,
 } from "@diplomacy-chess/game-core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RulesModal } from "../../../components/RulesModal.js";
 import { MapBoardSvg } from "../../board-renderer/index.js";
 import { useAuthStore } from "../stores/auth-store.js";
@@ -78,6 +78,8 @@ export function RoomDetailView({ onLeftRoom, onResumeMatch }: RoomDetailViewProp
 
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   const [rulesOpen, setRulesOpen] = useState(false);
+  const armyModeSelectId = useId();
+  const eliteCapSelectId = useId();
   const [seedInput, setSeedInput] = useState(() => (currentRoom ? String(currentRoom.mapSeed) : ""));
   const seedTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -407,22 +409,50 @@ export function RoomDetailView({ onLeftRoom, onResumeMatch }: RoomDetailViewProp
                 </select>
               </label>
 
-              <label className="block">
-                <span className="mb-1 block text-slate-400">Pha 2 (Sinh/Giải tán)</span>
+              <div className="block">
+                <label htmlFor={armyModeSelectId} className="mb-1 block text-slate-400">
+                  Chế độ quân số
+                </label>
                 <select
+                  id={armyModeSelectId}
                   disabled={!canEditConfig}
-                  value={currentRoom.config.phase2Duration}
+                  value={currentRoom.config.armyMode}
                   onChange={(e) =>
-                    patchConfig({ phase2Duration: e.target.value as Phase2Duration })
+                    patchConfig({ armyMode: e.target.value as ArmyMode })
                   }
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
                 >
-                  <option value="20S">20 giây</option>
-                  <option value="30S">30 giây</option>
-                  <option value="45S">45 giây</option>
-                  <option value="60S">60 giây</option>
+                  <option value="CLASSIC_CITY_LINKED">Theo số Thành (Chuẩn)</option>
+                  <option value="ELITE_CAP">Tinh binh (Giới hạn quân)</option>
                 </select>
-              </label>
+              </div>
+
+              {currentRoom.config.armyMode === "ELITE_CAP" && (
+                <div className="col-span-2 block">
+                  <label htmlFor={eliteCapSelectId} className="mb-1 block text-slate-400">
+                    Giới hạn quân
+                  </label>
+                  <select
+                    id={eliteCapSelectId}
+                    disabled={!canEditConfig}
+                    value={currentRoom.config.eliteUnitCap}
+                    onChange={(e) =>
+                      patchConfig({
+                        eliteUnitCap: Number(e.target.value) as 3 | 4 | 5,
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50"
+                  >
+                    <option value={3}>3 quân</option>
+                    <option value={4}>4 quân</option>
+                    <option value={5}>5 quân</option>
+                  </select>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Hồi sinh tối đa 1 quân/vòng tại Thành trống (đứng giữ thành 1 vòng). Thành vẫn là
+                    mốc thắng.
+                  </p>
+                </div>
+              )}
 
               <div
                 className={

@@ -28,6 +28,15 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(previewHeading).toBeVisible();
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
 
+    // 2a. Verify unified Phase 1 room config: Phase 2 dropdown removed, ArmyMode -> ELITE_CAP shows unit cap
+    await expect(pageA.getByText("Pha 2 (Sinh/Giải tán)")).toBeHidden();
+    const armyModeSelect = pageA.getByLabel("Chế độ quân số", { exact: true });
+    await expect(armyModeSelect).toBeVisible();
+    await armyModeSelect.selectOption("ELITE_CAP");
+    await expect(pageA.getByLabel("Giới hạn quân", { exact: true })).toBeVisible();
+    await armyModeSelect.selectOption("CLASSIC_CITY_LINKED");
+    await expect(pageA.getByLabel("Giới hạn quân", { exact: true })).toBeHidden();
+
     const initialHeadingText = (await previewHeading.innerText()).trim();
     await pageA.getByRole("button", { name: "Tạo ngẫu nhiên mã bản đồ" }).click();
     await expect(previewHeading).not.toHaveText(initialHeadingText);
@@ -122,7 +131,7 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     // Player B receives the private channel and message immediately
     await expect(pageB.getByText("Mật đàm staging ok")).toBeVisible();
 
-    // 7. Verify 2-state Lock/Unlock button toggle, then early lock both players -> round 2
+    // 7. Verify 2-state Lock/Unlock button toggle, then early lock both players -> straight to round 2 PHASE_1_ACTION
     const lockBtnA = pageA.getByRole("button", { name: "Khóa lệnh vòng 1" });
     await lockBtnA.click();
     const unlockBtnA = pageA.getByRole("button", { name: /Mở khóa lệnh/ });
@@ -137,8 +146,8 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await pageB.getByRole("button", { name: "Khóa lệnh vòng 1" }).click();
 
     await Promise.all([
-      expect(pageA.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
-      expect(pageB.getByRole("button", { name: /Khóa lệnh vòng 2|Xác nhận/ })).toBeVisible(),
+      expect(pageA.getByRole("button", { name: "Khóa lệnh vòng 2" })).toBeVisible(),
+      expect(pageB.getByRole("button", { name: "Khóa lệnh vòng 2" })).toBeVisible(),
     ]);
 
     // 8. Player B opens Settings modal -> Match tab -> Surrenders -> both see Match Finished modal -> Full Replay bar

@@ -7,6 +7,7 @@ import {
   OrderInputSchema,
   OrderSchema,
   PRESET_DEFINITIONS,
+  PlayerScopedMatchStateSchema,
   RoundResolutionSchema,
   WARLORDS,
   WarlordIdSchema,
@@ -141,7 +142,60 @@ describe("contracts", () => {
 
   it("supports strict partial updates via MatchConfigPatchSchema", () => {
     expect(MatchConfigPatchSchema.parse({ anonymous: false })).toEqual({ anonymous: false });
+    expect(
+      MatchConfigPatchSchema.parse({ armyMode: "ELITE_CAP", eliteUnitCap: 5 }),
+    ).toEqual({ armyMode: "ELITE_CAP", eliteUnitCap: 5 });
+    expect(() => MatchConfigPatchSchema.parse({ eliteUnitCap: 6 })).toThrow();
     expect(() => MatchConfigPatchSchema.parse({ unknownField: true })).toThrow();
+  });
+
+  it("defaults armyMode and eliteUnitCap when parsing legacy MatchConfig", () => {
+    const { armyMode: _armyMode, eliteUnitCap: _eliteUnitCap, ...legacyConfig } =
+      PRESET_DEFINITIONS.STANDARD.config;
+    const parsed = MatchConfigSchema.parse(legacyConfig);
+    expect(parsed.armyMode).toBe("CLASSIC_CITY_LINKED");
+    expect(parsed.eliteUnitCap).toBe(4);
+  });
+
+  it("defaults myPendingBuildProvinces to [] when parsing legacy PlayerScopedMatchState", () => {
+    const legacyState = {
+      matchId: "00000000-0000-4000-8000-000000000001",
+      roomCode: "ABC123",
+      matchStatus: "ACTIVE" as const,
+      currentRound: 1,
+      currentPhase: "PHASE_1_ACTION" as const,
+      phaseEndsAt: null,
+      serverTime: "2026-01-01T00:00:00.000Z",
+      config: PRESET_DEFINITIONS.STANDARD.config,
+      mapMeta: {
+        mapSize: 7 as const,
+        mapSeed: 42,
+        generatorVersion: "2.5.0",
+      },
+      viewerRole: "PLAYER" as const,
+      myWarlordId: "DINH_BO_LINH" as const,
+      myRelicBag: [],
+      myOrders: [],
+      myOrdersLocked: false,
+      myPendingBuildDelta: 0,
+      lockProgress: { lockedCount: 0, activeCount: 7 },
+      drawVoteStatus: {
+        activeProposal: false,
+        yesVotes: 0,
+        requiredVotes: 7,
+        myVote: null,
+      },
+      stalemateCounter: 0,
+      units: [],
+      cities: [],
+      dynamicRelicDrops: [],
+      factions: [],
+      chatChannels: [],
+      lastRoundResolution: null,
+    };
+
+    const parsed = PlayerScopedMatchStateSchema.parse(legacyState);
+    expect(parsed.myPendingBuildProvinces).toEqual([]);
   });
 
   it("forbids warlordId in OrderInputSchema to prevent BOPLA", () => {
