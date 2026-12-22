@@ -37,22 +37,25 @@ export const RULES_TABS: readonly RulesTab[] = [
   },
   {
     id: "PHASES",
-    label: "2 Pha",
+    label: "Nhịp vòng",
     items: [
       {
         icon: "1",
-        title: "Pha 1 (Lập lệnh)",
-        detail: "Ra lệnh đồng thời cho mọi quân (mặc định Tự thủ). Hết giờ hoặc đủ khóa lệnh sẽ phân xử cùng lúc.",
+        title: "Pha 1 gộp (Lập lệnh + Sinh/Giải tán)",
+        detail:
+          "Ra lệnh đồng thời cho mọi quân (mặc định Tự thủ) và chọn ô sinh hoặc quân giải tán ngay trong cùng một vòng. Hết giờ hoặc đủ khóa lệnh sẽ tự bù ô thiếu và phân xử.",
       },
       {
-        icon: "2",
-        title: "Pha 2 (Sinh quân)",
-        detail: "Nếu số Thành > số Quân: sinh thêm quân mới tại các Thành trống hợp lệ.",
+        icon: "+",
+        title: "Sinh quân giữ thành",
+        detail:
+          "Quân mới sinh tại Thành trống hợp lệ sẽ đứng giữ thành (SELF_DEFEND) trong 1 vòng ngay lúc phân xử.",
       },
       {
-        icon: "−",
-        title: "Pha 2 (Giải tán)",
-        detail: "Nếu số Thành < số Quân: chọn bớt quân để giải tán cho cân bằng.",
+        icon: "★",
+        title: "Tinh binh (ELITE_CAP)",
+        detail:
+          "Giới hạn 3–5 quân tùy cấu hình, hồi sinh tối đa 1 quân/vòng tại Thành trống và không phải giải tán. Thành vẫn là mốc thắng.",
       },
     ],
   },

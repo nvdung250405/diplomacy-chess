@@ -1,16 +1,35 @@
-import { compareAscii, type CoreGameState, type UnitState, type WarlordId } from "../contracts/index.js";
+import {
+  compareAscii,
+  type CoreGameState,
+  type Order,
+  type UnitState,
+  type WarlordId,
+} from "../contracts/index.js";
 import { bfsGraph, buildMapGraphIndex } from "../map-engine/index.js";
 
 /**
- * Returns cityCount - unitCount for a warlord:
+ * Returns pending build/disband delta for a warlord:
  * > 0: allowed to spawn units
  * < 0: must disband units
- * = 0: balanced
+ * = 0: balanced (or eliminated / no valid spawn in ELITE_CAP)
+ *
+ * Modes:
+ * - CLASSIC_CITY_LINKED (default): cityCount - unitCount
+ * - ELITE_CAP: at most 1 spawn per round while unitCount < eliteUnitCap and a valid empty city exists; never disbands
  */
 export function getPendingBuildDelta(state: CoreGameState, warlordId: WarlordId): number {
   if (state.eliminatedWarlords.includes(warlordId)) return 0;
-  const cityCount = state.cities.filter((c) => c.ownerWarlordId === warlordId).length;
+
   const unitCount = state.units.filter((u) => u.warlordId === warlordId).length;
+  if (state.config.armyMode === "ELITE_CAP") {
+    const missing = Math.max(0, state.config.eliteUnitCap - unitCount);
+    if (missing === 0) return 0;
+    const validSpawns = getValidSpawnProvinces(state, warlordId);
+    if (validSpawns.length === 0) return 0;
+    return Math.min(1, missing);
+  }
+
+  const cityCount = state.cities.filter((c) => c.ownerWarlordId === warlordId).length;
   return cityCount - unitCount;
 }
 
@@ -98,6 +117,63 @@ export function validateBuildDisband(
 }
 
 /**
+ * Validates a partial draft selection during Phase 1 (0 .. requiredCount unique valid provinces).
+ * Allows toggling back to `[]` or picking a subset before Phase 1 locks/resolves.
+ */
+export function validatePartialBuildSelection(
+  state: CoreGameState,
+  warlordId: WarlordId,
+  provinceIds: readonly string[],
+): BuildDisbandValidationResult {
+  const delta = getPendingBuildDelta(state, warlordId);
+  const uniqueIds = new Set(provinceIds);
+  if (uniqueIds.size !== provinceIds.length) {
+    return { valid: false, reason: "Duplicate province IDs are not allowed." };
+  }
+
+  if (delta === 0) {
+    return provinceIds.length === 0
+      ? { valid: true, reason: null }
+      : { valid: false, reason: "No pending build or disband for this warlord." };
+  }
+
+  if (delta > 0) {
+    const validSpawns = new Set(getValidSpawnProvinces(state, warlordId));
+    const maxAllowed = Math.min(delta, validSpawns.size);
+    if (provinceIds.length > maxAllowed) {
+      return {
+        valid: false,
+        reason: `Expected at most ${maxAllowed} spawn province(s), got ${provinceIds.length}.`,
+      };
+    }
+    for (const pid of provinceIds) {
+      if (!validSpawns.has(pid)) {
+        return { valid: false, reason: `Province ${pid} is not a valid spawn location.` };
+      }
+    }
+    return { valid: true, reason: null };
+  }
+
+  // delta < 0: disband
+  const ownUnits = new Set(
+    state.units.filter((u) => u.warlordId === warlordId).map((u) => u.provinceId),
+  );
+  const maxAllowed = Math.min(Math.abs(delta), ownUnits.size);
+  if (provinceIds.length > maxAllowed) {
+    return {
+      valid: false,
+      reason: `Expected at most ${maxAllowed} unit(s) to disband, got ${provinceIds.length}.`,
+    };
+  }
+  for (const pid of provinceIds) {
+    if (!ownUnits.has(pid)) {
+      return { valid: false, reason: `No unit of ${warlordId} at province ${pid}.` };
+    }
+  }
+  return { valid: true, reason: null };
+}
+
+/**
  * Automatic spawn selection when Phase 2 timer expires (GDD v7.6 section 4.5):
  * 1. Capital first (if owned & empty)
  * 2. Remaining valid spawn cities nearest to any enemy unit (BFS on landAdj)
@@ -164,6 +240,43 @@ export function computeAutoDisbandProvinces(state: CoreGameState, warlordId: War
   return sorted.slice(0, Math.min(required, sorted.length));
 }
 
+function resolveChosenProvinces(
+  state: CoreGameState,
+  warlordId: WarlordId,
+  delta: number,
+  submitted: readonly string[] | undefined,
+): string[] {
+  const autoPicks =
+    delta > 0
+      ? computeAutoBuildProvinces(state, warlordId)
+      : computeAutoDisbandProvinces(state, warlordId);
+
+  if (!submitted || submitted.length === 0) {
+    return autoPicks;
+  }
+
+  const partialCheck = validatePartialBuildSelection(state, warlordId, submitted);
+  if (!partialCheck.valid) {
+    return autoPicks;
+  }
+
+  const requiredCount = autoPicks.length;
+  if (submitted.length >= requiredCount) {
+    return [...submitted];
+  }
+
+  const chosen = [...submitted];
+  const chosenSet = new Set(chosen);
+  for (const pid of autoPicks) {
+    if (chosen.length >= requiredCount) break;
+    if (!chosenSet.has(pid)) {
+      chosen.push(pid);
+      chosenSet.add(pid);
+    }
+  }
+  return chosen;
+}
+
 export function applyBuildDisband(
   state: CoreGameState,
   submissions: Partial<Record<WarlordId, readonly string[]>>,
@@ -183,18 +296,15 @@ export function applyBuildDisband(
     const delta = getPendingBuildDelta(state, wl);
     if (delta === 0) continue;
 
-    const submitted = submissions[wl];
-    const isValid = submitted ? validateBuildDisband(state, wl, submitted).valid : false;
+    const chosen = resolveChosenProvinces(state, wl, delta, submissions[wl]);
 
     if (delta > 0) {
-      const chosen = isValid && submitted ? submitted : computeAutoBuildProvinces(state, wl);
       for (const pid of chosen) {
         if (!unitByProvince.has(pid)) {
           unitByProvince.set(pid, { provinceId: pid, warlordId: wl });
         }
       }
     } else {
-      const chosen = isValid && submitted ? submitted : computeAutoDisbandProvinces(state, wl);
       for (const pid of chosen) {
         const existing = unitByProvince.get(pid);
         if (existing && existing.warlordId === wl) {
@@ -211,5 +321,63 @@ export function applyBuildDisband(
   return {
     ...state,
     units: nextUnits,
+  };
+}
+
+export interface PreAdjudicationBuildsResult {
+  readonly stateAfterBuild: CoreGameState;
+  readonly filteredOrders: Order[];
+  readonly spawnedUnits: UnitState[];
+  readonly disbandedUnits: UnitState[];
+}
+
+/**
+ * Applies pending builds/disbands before Phase 2 adjudication (unified Phase 1 flow):
+ * 1. Keeps valid partial selections and deterministically auto-fills remaining slots without duplicates.
+ * 2. Computes spawned and disbanded units by comparing state before and after.
+ * 3. Removes orders belonging to disbanded units AND newly spawned units (so newly spawned units
+ *    default to SELF_DEFEND and hold their city for 1 round).
+ */
+export function applyPreAdjudicationBuilds(
+  state: CoreGameState,
+  submissions: Partial<Record<WarlordId, readonly string[]>>,
+  orders: readonly Order[],
+): PreAdjudicationBuildsResult {
+  const stateAfterBuild = applyBuildDisband(state, submissions);
+
+  const beforeByProvince = new Map<string, UnitState>(
+    state.units.map((u) => [u.provinceId, u]),
+  );
+  const afterByProvince = new Map<string, UnitState>(
+    stateAfterBuild.units.map((u) => [u.provinceId, u]),
+  );
+
+  const spawnedUnits: UnitState[] = [];
+  for (const unit of stateAfterBuild.units) {
+    if (!beforeByProvince.has(unit.provinceId)) {
+      spawnedUnits.push({ ...unit });
+    }
+  }
+  spawnedUnits.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
+
+  const disbandedUnits: UnitState[] = [];
+  for (const unit of state.units) {
+    if (!afterByProvince.has(unit.provinceId)) {
+      disbandedUnits.push({ ...unit });
+    }
+  }
+  disbandedUnits.sort((a, b) => compareAscii(a.provinceId, b.provinceId));
+
+  const blockedOrigins = new Set<string>();
+  for (const unit of spawnedUnits) blockedOrigins.add(unit.provinceId);
+  for (const unit of disbandedUnits) blockedOrigins.add(unit.provinceId);
+
+  const filteredOrders = orders.filter((order) => !blockedOrigins.has(order.unitProvinceId));
+
+  return {
+    stateAfterBuild,
+    filteredOrders,
+    spawnedUnits,
+    disbandedUnits,
   };
 }

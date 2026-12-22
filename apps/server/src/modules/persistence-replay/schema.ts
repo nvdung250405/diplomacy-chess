@@ -197,6 +197,7 @@ export const roundOrders = pgTable(
     roundNumber: integer("round_number").notNull(),
     warlordId: varchar("warlord_id", { length: 32 }).$type<WarlordId>().notNull(),
     ordersJson: jsonb("orders_json").$type<Order[]>().notNull().default([]),
+    buildProvinces: jsonb("build_provinces").$type<string[]>().notNull().default([]),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     wasAfk: boolean("was_afk").notNull().default(false),
   },

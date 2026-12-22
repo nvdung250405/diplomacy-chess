@@ -134,6 +134,9 @@ export type WinCondition = z.infer<typeof WinConditionSchema>;
 export const SpawnModeSchema = z.enum(["HOME_CITIES_ONLY", "ALL_EMPTY_CITIES"]);
 export type SpawnMode = z.infer<typeof SpawnModeSchema>;
 
+export const ArmyModeSchema = z.enum(["CLASSIC_CITY_LINKED", "ELITE_CAP"]);
+export type ArmyMode = z.infer<typeof ArmyModeSchema>;
+
 export const RelicModeSchema = z.enum(["FULL", "CITY_ONLY", "OFF"]);
 export type RelicMode = z.infer<typeof RelicModeSchema>;
 

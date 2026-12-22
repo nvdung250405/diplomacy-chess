@@ -23,8 +23,11 @@ export {
   getPendingBuildDelta,
   getValidSpawnProvinces,
   validateBuildDisband,
+  validatePartialBuildSelection,
   computeAutoBuildProvinces,
   computeAutoDisbandProvinces,
   applyBuildDisband,
+  applyPreAdjudicationBuilds,
   type BuildDisbandValidationResult,
+  type PreAdjudicationBuildsResult,
 } from "./build-disband.js";

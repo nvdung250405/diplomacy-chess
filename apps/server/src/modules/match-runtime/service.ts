@@ -2,6 +2,7 @@ import {
   OrderInputSchema,
   applyAfkSurrender,
   applyBuildDisband,
+  applyPreAdjudicationBuilds,
   createRelicPlugin,
   evaluateAfkStatus,
   evaluateMatchEnd,
@@ -11,6 +12,7 @@ import {
   mulberry32,
   resolveOrders,
   validateBuildDisband,
+  validatePartialBuildSelection,
   validatePath,
   type ChatChannelSummary,
   type CityOwnershipState,
@@ -19,7 +21,6 @@ import {
   type MatchConfig,
   type Order,
   type Phase1Duration,
-  type Phase2Duration,
   type PlayerScopedMatchState,
   type RelicType,
   type RoundResolution,
@@ -71,13 +72,6 @@ const PHASE_1_DURATION_MS: Readonly<Record<Exclude<Phase1Duration, "UNLIMITED">,
   "15M": 900_000,
 };
 
-const PHASE_2_DURATION_MS: Readonly<Record<Phase2Duration, number>> = {
-  "20S": 20_000,
-  "30S": 30_000,
-  "45S": 45_000,
-  "60S": 60_000,
-};
-
 export class MatchRuntimeError extends Error {
   public readonly statusCode: number;
   public readonly code: MatchSocketErrorCode;
@@ -93,10 +87,6 @@ export class MatchRuntimeError extends Error {
 function computePhase1DurationMs(duration: Phase1Duration): number | null {
   if (duration === "UNLIMITED") return null;
   return PHASE_1_DURATION_MS[duration];
-}
-
-function computePhase2DurationMs(duration: Phase2Duration): number {
-  return PHASE_2_DURATION_MS[duration];
 }
 
 function serializeMatchState(match: FullMatchRuntimeState): SerializedMatchState {
@@ -514,6 +504,9 @@ export class MatchRuntimeService {
           locked.warlordId,
           locked.orders.map((o) => ({ ...o })),
         );
+        if (locked.buildProvinces && locked.buildProvinces.length > 0) {
+          match.buildSubmissions.set(locked.warlordId, [...locked.buildProvinces]);
+        }
         match.lockedWarlords.add(locked.warlordId);
         match.savedInRoundWarlords.add(locked.warlordId);
       }
@@ -756,6 +749,11 @@ export class MatchRuntimeService {
       }
 
       const coreState = buildCoreGameState(match);
+      const pendingBuildDelta = getPendingBuildDelta(coreState, player.warlordId);
+      const markedForDisband =
+        pendingBuildDelta < 0
+          ? new Set(match.buildSubmissions.get(player.warlordId) ?? [])
+          : null;
       const hooks = createRelicPlugin(match.config);
       const seenOrigins = new Set<string>();
       const authoritativeOrders: Order[] = [];
@@ -780,6 +778,14 @@ export class MatchRuntimeService {
           );
         }
         seenOrigins.add(input.unitProvinceId);
+
+        if (markedForDisband && markedForDisband.has(input.unitProvinceId)) {
+          throw new MatchRuntimeError(
+            400,
+            "ERR_INVALID_ORDER",
+            `Unit at '${input.unitProvinceId}' is marked for disband and cannot receive orders.`,
+          );
+        }
 
         const validation = validatePath(
           {
@@ -836,6 +842,7 @@ export class MatchRuntimeService {
       }
 
       const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
+      const buildProvinces = [...(match.buildSubmissions.get(player.warlordId) ?? [])];
       match.lockedWarlords.add(player.warlordId);
       match.savedInRoundWarlords.add(player.warlordId);
 
@@ -845,6 +852,7 @@ export class MatchRuntimeService {
         roundNumber: match.currentRound,
         warlordId: player.warlordId,
         orders,
+        buildProvinces,
         lockedAt: new Date(this.clock.now()),
         wasAfk: false,
       });
@@ -885,6 +893,7 @@ export class MatchRuntimeService {
 
       match.lockedWarlords.delete(player.warlordId);
       const orders = (match.draftOrdersByWarlord.get(player.warlordId) ?? []).map((o) => ({ ...o }));
+      const buildProvinces = [...(match.buildSubmissions.get(player.warlordId) ?? [])];
 
       // Persist unlock immediately so Crash Recovery won't treat unlocked orders as locked
       await this.repo.upsertLockedOrders({
@@ -892,6 +901,7 @@ export class MatchRuntimeService {
         roundNumber: match.currentRound,
         warlordId: player.warlordId,
         orders,
+        buildProvinces,
         lockedAt: null,
         wasAfk: false,
       });
@@ -1071,7 +1081,6 @@ export class MatchRuntimeService {
 
     try {
       const roundNumber = match.currentRound;
-      const startStateSnapshot = serializeMatchState(match);
 
       // 1. Evaluate AFK status for each ALIVE player before adjudication
       const unitCountByWarlord = new Map<WarlordId, number>();
@@ -1102,6 +1111,7 @@ export class MatchRuntimeService {
           player.status = "SURRENDERED";
           match.draftOrdersByWarlord.delete(player.warlordId);
           match.lockedWarlords.delete(player.warlordId);
+          match.buildSubmissions.delete(player.warlordId);
           newlySurrenderedByAfk.push(player);
         }
       }
@@ -1116,22 +1126,37 @@ export class MatchRuntimeService {
         await this.chatHook.onPlayerEliminated(match.matchId, afkPlayer.userId, afkPlayer.warlordId);
       }
 
-      // 2. Collect authoritative orders for all surviving players
+      // 2. Collect authoritative orders and build/disband submissions for all surviving players
       const allOrders: Order[] = [];
+      const submissions: Partial<Record<WarlordId, readonly string[]>> = {};
       for (const player of match.players) {
         if (player.status !== "ALIVE") continue;
         const playerOrders = match.draftOrdersByWarlord.get(player.warlordId) ?? [];
         for (const order of playerOrders) {
           allOrders.push({ ...order, warlordId: player.warlordId });
         }
+        const playerBuild = match.buildSubmissions.get(player.warlordId);
+        if (playerBuild) {
+          submissions[player.warlordId] = playerBuild;
+        }
       }
+
+      // 2b. Unified Phase 1: apply pending builds/disbands before Phase 2 adjudication
+      // (newly spawned units default to SELF_DEFEND and disbanded unit orders are removed)
+      const { stateAfterBuild, filteredOrders } = applyPreAdjudicationBuilds(
+        buildCoreGameState(match),
+        submissions,
+        allOrders,
+      );
+      match.units = stateAfterBuild.units.map((u) => ({ ...u }));
+      const startStateSnapshot = serializeMatchState(match);
 
       // 3. Adjudicate deterministically via game-core
       const hooks = createRelicPlugin(match.config);
       const rng = mulberry32(match.rngSeed + roundNumber * 7919);
       const resolved = resolveOrders({
-        state: buildCoreGameState(match),
-        orders: allOrders,
+        state: stateAfterBuild,
+        orders: filteredOrders,
         hooks,
         rng,
       });
@@ -1195,60 +1220,32 @@ export class MatchRuntimeService {
         return;
       }
 
-      // 6. Decide whether to enter PHASE_2_BUILD_DISBAND or jump directly to next round
-      const playersNeedingBuild = computePlayersRequiringBuild(match);
+      // 6. Unified Phase 1: always transition directly to next round PHASE_1_ACTION
+      match.currentRound = roundNumber + 1;
+      match.currentPhase = "PHASE_1_ACTION";
+      const phase1Ms = computePhase1DurationMs(match.config.phase1Duration);
+      match.phaseEndsAt = phase1Ms !== null ? new Date(this.clock.now() + phase1Ms) : null;
 
-      if (playersNeedingBuild.length > 0) {
-        match.currentPhase = "PHASE_2_BUILD_DISBAND";
-        const phase2Ms = computePhase2DurationMs(match.config.phase2Duration);
-        match.phaseEndsAt = new Date(this.clock.now() + phase2Ms);
+      await this.repo.persistRoundTransition({
+        matchId: match.matchId,
+        roundNumber,
+        startState: startStateSnapshot,
+        resolution: resolved.resolution,
+        endState: endStateSnapshot,
+        nextRound: match.currentRound,
+        nextPhase: match.currentPhase,
+        phaseEndsAt: match.phaseEndsAt,
+        stalemateCounter: match.stalemateCounter,
+        players: toPersistedPlayers(match.players),
+      });
 
-        await this.repo.persistRoundTransition({
-          matchId: match.matchId,
-          roundNumber,
-          startState: startStateSnapshot,
-          resolution: resolved.resolution,
-          endState: endStateSnapshot,
-          nextRound: match.currentRound,
-          nextPhase: match.currentPhase,
-          phaseEndsAt: match.phaseEndsAt,
-          stalemateCounter: match.stalemateCounter,
-          players: toPersistedPlayers(match.players),
+      this.emitResolvedToAllUsers(match, roundNumber, resolved.resolution);
+      await this.emitPhaseChangedToAllUsers(match);
+
+      if (phase1Ms !== null) {
+        this.scheduleTimer(match.matchId, phase1Ms, async () => {
+          await this.resolveCurrentRound(match.matchId);
         });
-
-        this.emitResolvedToAllUsers(match, roundNumber, resolved.resolution);
-        await this.emitPhaseChangedToAllUsers(match);
-
-        this.scheduleTimer(match.matchId, phase2Ms, async () => {
-          await this.finalizeBuildDisbandPhase(match.matchId);
-        });
-      } else {
-        match.currentRound = roundNumber + 1;
-        match.currentPhase = "PHASE_1_ACTION";
-        const phase1Ms = computePhase1DurationMs(match.config.phase1Duration);
-        match.phaseEndsAt = phase1Ms !== null ? new Date(this.clock.now() + phase1Ms) : null;
-
-        await this.repo.persistRoundTransition({
-          matchId: match.matchId,
-          roundNumber,
-          startState: startStateSnapshot,
-          resolution: resolved.resolution,
-          endState: endStateSnapshot,
-          nextRound: match.currentRound,
-          nextPhase: match.currentPhase,
-          phaseEndsAt: match.phaseEndsAt,
-          stalemateCounter: match.stalemateCounter,
-          players: toPersistedPlayers(match.players),
-        });
-
-        this.emitResolvedToAllUsers(match, roundNumber, resolved.resolution);
-        await this.emitPhaseChangedToAllUsers(match);
-
-        if (phase1Ms !== null) {
-          this.scheduleTimer(match.matchId, phase1Ms, async () => {
-            await this.resolveCurrentRound(match.matchId);
-          });
-        }
       }
     } finally {
       match.resolving = false;
@@ -1287,18 +1284,63 @@ export class MatchRuntimeService {
       const match = await this.getOrLoadMatch(matchId);
       const player = this.assertAlivePlayer(match, userId);
 
-      if (
-        match.status !== "ACTIVE" ||
-        match.currentPhase !== "PHASE_2_BUILD_DISBAND" ||
-        match.currentRound !== round
-      ) {
+      if (match.status !== "ACTIVE" || match.currentRound !== round) {
         throw new MatchRuntimeError(
           409,
           "ERR_PHASE_LOCKED",
-          "Build/disband submissions are only accepted during PHASE_2_BUILD_DISBAND.",
+          "Build/disband submissions are only accepted during the active round.",
         );
       }
 
+      if (match.currentPhase === "PHASE_1_ACTION") {
+        if (match.lockedWarlords.has(player.warlordId)) {
+          throw new MatchRuntimeError(
+            409,
+            "ERR_PHASE_LOCKED",
+            "Build/disband selections cannot be modified while orders are locked.",
+          );
+        }
+
+        const coreState = buildCoreGameState(match);
+        const validation = validatePartialBuildSelection(coreState, player.warlordId, provinceIds);
+        if (!validation.valid) {
+          throw new MatchRuntimeError(
+            400,
+            "ERR_INVALID_BUILD",
+            validation.reason ?? "Invalid build/disband selection.",
+          );
+        }
+
+        const delta = getPendingBuildDelta(coreState, player.warlordId);
+        if (delta < 0) {
+          const disbandSet = new Set(provinceIds);
+          const currentDrafts = match.draftOrdersByWarlord.get(player.warlordId);
+          if (currentDrafts && currentDrafts.length > 0) {
+            const remaining = currentDrafts.filter((o) => !disbandSet.has(o.unitProvinceId));
+            if (remaining.length !== currentDrafts.length) {
+              match.draftOrdersByWarlord.set(player.warlordId, remaining);
+            }
+          }
+        }
+
+        match.buildSubmissions.set(player.warlordId, [...provinceIds]);
+        match.savedInRoundWarlords.add(player.warlordId);
+
+        const chatChannels = await this.loadChatChannels(matchId, userId);
+        const scoped = projectPlayerScopedState(match, userId, this.clock.now(), chatChannels);
+        this.broadcaster.emitMatchStateToUser(match.matchId, userId, scoped);
+        return { finalized: false };
+      }
+
+      if (match.currentPhase !== "PHASE_2_BUILD_DISBAND") {
+        throw new MatchRuntimeError(
+          409,
+          "ERR_PHASE_LOCKED",
+          "Build/disband submissions are not accepted in the current phase.",
+        );
+      }
+
+      // Legacy recovery path for matches already in PHASE_2_BUILD_DISBAND
       const coreState = buildCoreGameState(match);
       const validation = validateBuildDisband(coreState, player.warlordId, provinceIds);
       if (!validation.valid) {

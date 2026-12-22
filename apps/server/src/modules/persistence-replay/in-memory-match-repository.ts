@@ -93,6 +93,7 @@ export class InMemoryMatchRepository implements MatchRepository {
       roundNumber: input.roundNumber,
       warlordId: input.warlordId,
       orders: structuredClone([...input.orders]),
+      buildProvinces: [...(input.buildProvinces ?? [])],
       lockedAt: input.lockedAt ? new Date(input.lockedAt.getTime()) : null,
       wasAfk: input.wasAfk ?? false,
     });

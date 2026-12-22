@@ -4,6 +4,7 @@ import {
   getPendingBuildDelta,
   getValidSpawnProvinces,
   validateBuildDisband,
+  validatePartialBuildSelection,
   validatePath,
   type ActionType,
   type CoreGameState,
@@ -178,7 +179,7 @@ export interface MatchStoreState {
   bindSocketEvents(): () => void;
 }
 
-function applyIncomingMatchState(
+export function applyIncomingMatchState(
   prev: MatchStoreState,
   incoming: PlayerScopedMatchState,
 ): Partial<MatchStoreState> {
@@ -191,9 +192,9 @@ function applyIncomingMatchState(
     matchState: incoming,
     clockOffsetMs: computeClockOffsetMs(incoming.serverTime, Date.now()),
     draftOrders: stripOrdersToInputs(incoming.myOrders),
-    buildSelection: sameRound ? prev.buildSelection : [],
+    buildSelection: [...(incoming.myPendingBuildProvinces ?? [])],
     selectedUnitProvinceId:
-      incoming.currentPhase === "PHASE_1_ACTION" ? prev.selectedUnitProvinceId : null,
+      sameRound && incoming.currentPhase === "PHASE_1_ACTION" ? prev.selectedUnitProvinceId : null,
   };
 }
 
@@ -240,6 +241,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         matchState,
         clockOffsetMs: computeClockOffsetMs(matchState.serverTime, Date.now()),
         draftOrders: stripOrdersToInputs(matchState.myOrders),
+        buildSelection: [...(matchState.myPendingBuildProvinces ?? [])],
         loading: false,
       });
       gameSocket.syncMatch(matchId);
@@ -393,32 +395,85 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   },
 
   toggleBuildProvince(provinceId) {
-    const { mapSnapshot, matchState, buildSelection } = get();
-    if (!mapSnapshot || !matchState || matchState.myWarlordId === null) return;
-    if (matchState.currentPhase !== "PHASE_2_BUILD_DISBAND") return;
+    const {
+      matchId,
+      mapSnapshot,
+      matchState,
+      buildSelection,
+      draftOrders,
+      selectedUnitProvinceId,
+    } = get();
+    if (!matchId || !mapSnapshot || !matchState || matchState.myWarlordId === null) return;
+
+    const isPhase1 = matchState.currentPhase === "PHASE_1_ACTION";
+    const isPhase2 = matchState.currentPhase === "PHASE_2_BUILD_DISBAND";
+    if (!isPhase1 && !isPhase2) return;
+    if (isPhase1 && (matchState.viewerRole !== "PLAYER" || matchState.myOrdersLocked)) return;
 
     const coreState = buildCoreStateFromScoped(mapSnapshot, matchState);
     const delta = getPendingBuildDelta(coreState, matchState.myWarlordId);
     if (delta === 0) return;
 
-    if (buildSelection.includes(provinceId)) {
-      set({ buildSelection: buildSelection.filter((id) => id !== provinceId) });
-      return;
-    }
+    const isRemoving = buildSelection.includes(provinceId);
+    let nextSelection: string[];
 
-    if (delta > 0) {
+    if (isRemoving) {
+      nextSelection = buildSelection.filter((id) => id !== provinceId);
+    } else if (delta > 0) {
       const validSpawns = getValidSpawnProvinces(coreState, matchState.myWarlordId);
       const maxAllowed = Math.min(delta, validSpawns.length);
       if (!validSpawns.includes(provinceId) || buildSelection.length >= maxAllowed) return;
-      set({ buildSelection: [...buildSelection, provinceId] });
+      nextSelection = [...buildSelection, provinceId];
     } else {
       const required = Math.abs(delta);
       const isOwnUnit = matchState.units.some(
         (u) => u.provinceId === provinceId && u.warlordId === matchState.myWarlordId,
       );
       if (!isOwnUnit || buildSelection.length >= required) return;
-      set({ buildSelection: [...buildSelection, provinceId] });
+      nextSelection = [...buildSelection, provinceId];
     }
+
+    if (isPhase1) {
+      const check = validatePartialBuildSelection(
+        coreState,
+        matchState.myWarlordId,
+        nextSelection,
+      );
+      if (!check.valid) return;
+
+      const shouldDropDraft =
+        !isRemoving &&
+        delta < 0 &&
+        draftOrders.some((o) => o.unitProvinceId === provinceId);
+
+      if (shouldDropDraft) {
+        const nextOrders = removeDraftOrderByOrigin(draftOrders, provinceId);
+        set({
+          buildSelection: nextSelection,
+          draftOrders: nextOrders,
+          selectedUnitProvinceId:
+            selectedUnitProvinceId === provinceId ? null : selectedUnitProvinceId,
+        });
+        gameSocket.saveDraftOrders({
+          matchId,
+          round: matchState.currentRound,
+          orders: nextOrders,
+        });
+      } else {
+        set({
+          buildSelection: nextSelection,
+          selectedUnitProvinceId:
+            !isRemoving && delta < 0 && selectedUnitProvinceId === provinceId
+              ? null
+              : selectedUnitProvinceId,
+        });
+      }
+
+      gameSocket.submitBuild(matchId, matchState.currentRound, nextSelection);
+      return;
+    }
+
+    set({ buildSelection: nextSelection });
   },
 
   submitBuildDisband() {

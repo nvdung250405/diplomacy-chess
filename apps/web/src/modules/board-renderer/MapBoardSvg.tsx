@@ -79,6 +79,9 @@ export interface MapBoardSvgProps {
   readonly selectedAction?: ActionType;
   readonly selectedRelic?: RelicType | null;
   readonly buildSelection?: readonly string[];
+  readonly disbandMode?: boolean;
+  readonly pendingBuildDelta?: number;
+  readonly validSpawnProvinceIds?: readonly string[];
   readonly keyboardTargetProvinceId?: string | null;
   readonly onProvinceClick?: (provinceId: string) => void;
   readonly onProvinceShiftClick?: (provinceId: string, provinceName: string) => void;
@@ -259,6 +262,9 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     selectedAction = "ATTACK",
     selectedRelic = null,
     buildSelection = [],
+    disbandMode = false,
+    pendingBuildDelta,
+    validSpawnProvinceIds,
     keyboardTargetProvinceId = null,
     onProvinceClick,
     onProvinceShiftClick,
@@ -393,34 +399,61 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     );
   }, [mode, coreState, myWarlordId, currentPhase, selectedUnitProvinceId, selectedAction, selectedRelic]);
 
-  const phase2Highlights = useMemo(() => {
-    if (
-      mode !== "match" ||
-      !coreState ||
-      !myWarlordId ||
-      currentPhase !== "PHASE_2_BUILD_DISBAND"
-    ) {
-      return { delta: 0, spawnSet: new Set<string>(), disbandSet: new Set<string>() };
-    }
-    const delta = getPendingBuildDelta(coreState, myWarlordId);
+  const buildHighlights = useMemo(() => {
+    const empty = {
+      delta: 0,
+      spawnSet: new Set<string>(),
+      ghostSpawnSet: new Set<string>(),
+      disbandSet: new Set<string>(),
+      markedDisbandSet: new Set<string>(),
+    };
+    if (mode !== "match" || !coreState || !myWarlordId) return empty;
+
+    const isPhase1 = currentPhase === "PHASE_1_ACTION";
+    const isPhase2 = currentPhase === "PHASE_2_BUILD_DISBAND";
+    if (!isPhase1 && !isPhase2) return empty;
+
+    const delta = pendingBuildDelta ?? getPendingBuildDelta(coreState, myWarlordId);
+    if (delta === 0) return empty;
+
     if (delta > 0) {
+      const validList = validSpawnProvinceIds ?? getValidSpawnProvinces(coreState, myWarlordId);
+      const validSet = new Set(validList);
+      const ghostSpawnSet = new Set(buildSelection.filter((id) => validSet.has(id)));
+      const showUnselectedRings = isPhase2 || selectedUnitProvinceId === null;
       return {
         delta,
-        spawnSet: new Set(getValidSpawnProvinces(coreState, myWarlordId)),
+        spawnSet: showUnselectedRings ? validSet : new Set<string>(),
+        ghostSpawnSet,
         disbandSet: new Set<string>(),
+        markedDisbandSet: new Set<string>(),
       };
     }
-    if (delta < 0) {
-      return {
-        delta,
-        spawnSet: new Set<string>(),
-        disbandSet: new Set(
-          units.filter((u) => u.warlordId === myWarlordId).map((u) => u.provinceId),
-        ),
-      };
-    }
-    return { delta: 0, spawnSet: new Set<string>(), disbandSet: new Set<string>() };
-  }, [mode, coreState, myWarlordId, currentPhase, units]);
+
+    const ownUnitIds = units.filter((u) => u.warlordId === myWarlordId).map((u) => u.provinceId);
+    const ownUnitSet = new Set(ownUnitIds);
+    const markedDisbandSet = new Set(buildSelection.filter((id) => ownUnitSet.has(id)));
+    const showDisbandRings =
+      isPhase2 || (isPhase1 && disbandMode && selectedUnitProvinceId === null);
+    return {
+      delta,
+      spawnSet: new Set<string>(),
+      ghostSpawnSet: new Set<string>(),
+      disbandSet: showDisbandRings ? ownUnitSet : new Set<string>(),
+      markedDisbandSet,
+    };
+  }, [
+    mode,
+    coreState,
+    myWarlordId,
+    currentPhase,
+    pendingBuildDelta,
+    validSpawnProvinceIds,
+    buildSelection,
+    selectedUnitProvinceId,
+    disbandMode,
+    units,
+  ]);
 
   // Compute arrows for draftOrders or lastRoundResolution overlay
   const arrows = useMemo<RenderableArrow[]>(() => {
@@ -1113,41 +1146,116 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
               );
             })}
 
-            {[...phase2Highlights.spawnSet].map((pid) => {
+            {[...buildHighlights.spawnSet].map((pid) => {
+              if (buildHighlights.ghostSpawnSet.has(pid)) return null;
               const pg = geometry.provinceById[pid];
               if (!pg) return null;
-              const picked = buildSelection.includes(pid);
               return (
                 <circle
-                  key={`spawn-${pid}`}
+                  key={`spawn-ring-${pid}`}
                   cx={pg.cx}
                   cy={pg.cy}
-                  r={12}
+                  r={Math.max(12, unitRadius + 4)}
                   fill="#22c55e"
-                  fillOpacity={picked ? 0.55 : 0.22}
-                  stroke={picked ? "#ffffff" : "#4ade80"}
-                  strokeWidth={picked ? 3 : 2}
-                  strokeDasharray={picked ? "none" : "4 2"}
+                  fillOpacity={0.18}
+                  stroke="#4ade80"
+                  strokeWidth={2.2}
+                  strokeDasharray="4 2"
                 />
               );
             })}
 
-            {[...phase2Highlights.disbandSet].map((pid) => {
+            {[...buildHighlights.ghostSpawnSet].map((pid) => {
+              const pg = geometry.provinceById[pid];
+              if (!pg || !myWarlordId) return null;
+              const myWl = WARLORD_MAP[myWarlordId];
+              const r = unitRadius;
+              return (
+                <g key={`spawn-ghost-${pid}`} data-spawn-ghost={pid}>
+                  <circle
+                    cx={pg.cx}
+                    cy={pg.cy}
+                    r={r + 3.5}
+                    fill="none"
+                    stroke="#4ade80"
+                    strokeWidth={2.2}
+                    strokeDasharray="4 2"
+                  />
+                  <circle
+                    cx={pg.cx}
+                    cy={pg.cy}
+                    r={r}
+                    fill={myWl.color}
+                    fillOpacity={0.55}
+                    stroke="#dcfce7"
+                    strokeWidth={1.8}
+                    strokeDasharray="3 2"
+                  />
+                  <text
+                    x={pg.cx}
+                    y={pg.cy + 2.8}
+                    textAnchor="middle"
+                    fontSize={geometry.cellSize < 22 ? 6.5 : 7.8}
+                    fontWeight={800}
+                    fill="#ffffff"
+                    stroke="#0f172a"
+                    strokeWidth={1.8}
+                    paintOrder="stroke"
+                  >
+                    +1
+                  </text>
+                </g>
+              );
+            })}
+
+            {[...buildHighlights.disbandSet].map((pid) => {
+              if (buildHighlights.markedDisbandSet.has(pid)) return null;
               const pg = geometry.provinceById[pid];
               if (!pg) return null;
-              const picked = buildSelection.includes(pid);
               return (
                 <circle
-                  key={`disband-${pid}`}
+                  key={`disband-ring-${pid}`}
                   cx={pg.cx}
                   cy={pg.cy}
-                  r={12.5}
-                  fill={picked ? "#ef4444" : "none"}
-                  fillOpacity={picked ? 0.5 : 0}
+                  r={Math.max(12.5, unitRadius + 4.5)}
+                  fill="#ef4444"
+                  fillOpacity={0.1}
                   stroke="#ef4444"
-                  strokeWidth={picked ? 3 : 2}
-                  strokeDasharray={picked ? "none" : "4 2"}
+                  strokeWidth={2.2}
+                  strokeDasharray="4 2"
                 />
+              );
+            })}
+
+            {[...buildHighlights.markedDisbandSet].map((pid) => {
+              const pg = geometry.provinceById[pid];
+              if (!pg) return null;
+              const ringR = Math.max(12.5, unitRadius + 4.5);
+              const cross = Math.max(5.5, unitRadius * 0.65);
+              return (
+                <g key={`disband-mark-${pid}`} data-disband-mark={pid}>
+                  <circle
+                    cx={pg.cx}
+                    cy={pg.cy}
+                    r={ringR}
+                    fill="#ef4444"
+                    fillOpacity={0.35}
+                    stroke="#ef4444"
+                    strokeWidth={2.8}
+                  />
+                  <path
+                    d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                    stroke="#0f172a"
+                    strokeWidth={4.6}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                    stroke="#fef2f2"
+                    strokeWidth={2.4}
+                    strokeLinecap="round"
+                  />
+                </g>
               );
             })}
           </g>

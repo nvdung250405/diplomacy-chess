@@ -13,17 +13,26 @@ interface BannerContent {
   readonly tone: "amber" | "emerald" | "rose";
 }
 
-function buildPhase1Subtitle(res: RoundResolution | null): string | null {
-  if (!res) return null;
+export function buildPhase1Subtitle(
+  res: RoundResolution | null,
+  pendingBuildDelta = 0,
+): string | null {
   const parts: string[] = [];
-  if (res.destroyedUnits.length > 0) {
-    parts.push(`${res.destroyedUnits.length} quân bị diệt`);
+  if (res) {
+    if (res.destroyedUnits.length > 0) {
+      parts.push(`${res.destroyedUnits.length} quân bị diệt`);
+    }
+    if (res.cityOwnershipChanges.length > 0) {
+      parts.push(`${res.cityOwnershipChanges.length} Thành đổi chủ`);
+    }
+    if (res.spawnedDynamicDrops.length > 0) {
+      parts.push(`${res.spawnedDynamicDrops.length} Bảo vật rơi`);
+    }
   }
-  if (res.cityOwnershipChanges.length > 0) {
-    parts.push(`${res.cityOwnershipChanges.length} Thành đổi chủ`);
-  }
-  if (res.spawnedDynamicDrops.length > 0) {
-    parts.push(`${res.spawnedDynamicDrops.length} Bảo vật rơi`);
+  if (pendingBuildDelta > 0) {
+    parts.push(`+Sinh ${pendingBuildDelta} quân`);
+  } else if (pendingBuildDelta < 0) {
+    parts.push(`Cần giải tán ${Math.abs(pendingBuildDelta)} quân`);
   }
   return parts.length > 0 ? parts.join(" • ") : null;
 }
@@ -93,7 +102,10 @@ export function TftPhaseBanner({ matchState }: TftPhaseBannerProps) {
       if (matchState.currentPhase === "PHASE_1_ACTION") {
         next = {
           title: `VÒNG ${matchState.currentRound} • LẬP LỆNH`,
-          subtitle: buildPhase1Subtitle(matchState.lastRoundResolution),
+          subtitle: buildPhase1Subtitle(
+            matchState.lastRoundResolution,
+            matchState.myPendingBuildDelta,
+          ),
           tone: "amber",
         };
       } else if (matchState.currentPhase === "PHASE_2_BUILD_DISBAND") {
