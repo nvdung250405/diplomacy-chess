@@ -355,4 +355,40 @@ describe("Frontend Engineering Hardening (P0 + P1 + P2)", () => {
     expect(resolveSeedUpdate("1473", 1473)).toBeNull();
     expect(resolveSeedUpdate(" 2026 ", 1473)).toBe(2026);
   });
+
+  it("clearCurrentRoom clears local room & preview state and emits socket leave without calling REST leaveRoom", () => {
+    const leaveApiSpy = vi.spyOn(apiClient, "leaveRoom");
+    const leaveSocketSpy = vi.spyOn(gameSocket, "leaveRoom").mockImplementation(() => undefined);
+
+    const mockRoom: RoomDetail = {
+      roomCode: "ROOM99",
+      status: "IN_GAME",
+      hostUserId: "host-1",
+      isPublic: true,
+      mapSeed: 777,
+      config: resolveMatchConfig("BLITZ"),
+      members: [],
+      warningLowPlayers: false,
+      matchId: "11111111-1111-4111-8111-111111111111",
+      createdAt: new Date().toISOString(),
+    };
+
+    useLobbyStore.setState({
+      currentRoom: mockRoom,
+      previewSnapshot: { seed: 777 } as never,
+      previewKey: "5:777",
+      previewError: "old error",
+      error: "old store error",
+    });
+
+    useLobbyStore.getState().clearCurrentRoom();
+
+    expect(leaveApiSpy).not.toHaveBeenCalled();
+    expect(leaveSocketSpy).toHaveBeenCalledWith("ROOM99");
+    expect(useLobbyStore.getState().currentRoom).toBeNull();
+    expect(useLobbyStore.getState().previewSnapshot).toBeNull();
+    expect(useLobbyStore.getState().previewKey).toBeNull();
+    expect(useLobbyStore.getState().previewError).toBeNull();
+    expect(useLobbyStore.getState().error).toBeNull();
+  });
 });

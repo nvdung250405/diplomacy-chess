@@ -54,6 +54,7 @@ export interface LobbyStoreState {
   joinRoom(roomCode: string): Promise<RoomDetail | null>;
   updateRoomConfig(body: UpdateRoomConfigBody): Promise<boolean>;
   leaveRoom(): Promise<void>;
+  clearCurrentRoom(): void;
   startMatch(): Promise<string | null>;
   loadPreview(mapSize: MapSize, seed: number): Promise<void>;
   createQuickPresetRoom(preset: PresetId): Promise<RoomDetail | null>;
@@ -204,6 +205,20 @@ export const useLobbyStore = create<LobbyStoreState>((set, get) => ({
     gameSocket.leaveRoom(room.roomCode);
     set({ currentRoom: null, previewSnapshot: null, previewKey: null, previewError: null });
     void get().loadRooms({ reset: true });
+  },
+
+  clearCurrentRoom() {
+    const room = get().currentRoom;
+    if (room) {
+      gameSocket.leaveRoom(room.roomCode);
+    }
+    set({
+      currentRoom: null,
+      previewSnapshot: null,
+      previewKey: null,
+      previewError: null,
+      error: null,
+    });
   },
 
   async startMatch() {
