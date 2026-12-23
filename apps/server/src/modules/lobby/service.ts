@@ -177,12 +177,19 @@ export class NoOpLobbyBroadcaster implements LobbyEventBroadcaster {
   }
 }
 
+export const DEFAULT_IDLE_ROOM_TTL_MS = 20 * 60_000;
+export const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
+
 export class LobbyService {
   private readonly repo: LobbyRepository;
   private readonly mapCache: MapPreviewCache;
   private broadcaster: LobbyEventBroadcaster;
   private onMatchStarted: ((context: StartedMatchContext) => Promise<void> | void) | undefined;
   private readonly now: () => number;
+  private readonly idleRoomTtlMs: number;
+  private readonly sweepIntervalMs: number;
+  private readonly lastActivityByRoomId = new Map<string, number>();
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     repo: LobbyRepository,
@@ -191,6 +198,8 @@ export class LobbyService {
       readonly broadcaster?: LobbyEventBroadcaster;
       readonly onMatchStarted?: (context: StartedMatchContext) => Promise<void> | void;
       readonly now?: () => number;
+      readonly idleRoomTtlMs?: number;
+      readonly sweepIntervalMs?: number;
     },
   ) {
     this.repo = repo;
@@ -198,6 +207,61 @@ export class LobbyService {
     this.broadcaster = options?.broadcaster ?? new NoOpLobbyBroadcaster();
     this.onMatchStarted = options?.onMatchStarted;
     this.now = options?.now ?? (() => Date.now());
+    this.idleRoomTtlMs = options?.idleRoomTtlMs ?? DEFAULT_IDLE_ROOM_TTL_MS;
+    this.sweepIntervalMs = options?.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS;
+  }
+
+  public startSweeper(): void {
+    if (this.sweepTimer !== null || this.sweepIntervalMs <= 0) return;
+    this.sweepTimer = setInterval(() => {
+      void this.sweepStaleOpenRooms();
+    }, this.sweepIntervalMs);
+    this.sweepTimer.unref?.();
+  }
+
+  public dispose(): void {
+    if (this.sweepTimer !== null) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+    this.lastActivityByRoomId.clear();
+  }
+
+  private touchRoomActivity(roomId: string): void {
+    this.lastActivityByRoomId.set(roomId, this.now());
+  }
+
+  private async leaveOtherOpenRooms(
+    user: AuthenticatedUser,
+    excludeRoomCode?: string,
+  ): Promise<void> {
+    const excludeUpper = excludeRoomCode?.toUpperCase();
+    const existingOpen = await this.repo.listOpenRoomsByUser(user.userId);
+    for (const entry of existingOpen) {
+      if (excludeUpper && entry.room.roomCode === excludeUpper) continue;
+      await this.leaveRoom(user, entry.room.roomCode);
+    }
+  }
+
+  public async sweepStaleOpenRooms(idleTtlMs: number = this.idleRoomTtlMs): Promise<number> {
+    const currentMs = this.now();
+    const openRooms = await this.repo.listOpenRooms();
+    let closedCount = 0;
+
+    for (const entry of openRooms) {
+      const lastActive =
+        this.lastActivityByRoomId.get(entry.room.id) ?? entry.room.createdAt.getTime();
+      if (currentMs - lastActive < idleTtlMs) continue;
+
+      const closed = await this.repo.closeRoomIfOpen(entry.room.id);
+      if (closed) {
+        closedCount += 1;
+        this.lastActivityByRoomId.delete(entry.room.id);
+        this.broadcaster.emitRoomState(closed.room.roomCode, toRoomStatePayload(closed));
+      }
+    }
+
+    return closedCount;
   }
 
   public setOnMatchStarted(
@@ -272,6 +336,8 @@ export class LobbyService {
     const config = resolveConfigStrict(preset, input.config);
     const mapSeed = input.seed ?? MAP_SIZE_SPECS[config.mapSize].defaultSeed;
 
+    await this.leaveOtherOpenRooms(user);
+
     const maxAttempts = 5;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const roomCode = await this.generateUniqueRoomCode();
@@ -284,6 +350,7 @@ export class LobbyService {
           mapSeed,
           config,
         });
+        this.touchRoomActivity(created.room.id);
         return toRoomDetailDto(created);
       } catch (error) {
         if (error instanceof AppError && error.code === "ERR_CONFLICT" && attempt < maxAttempts) {
@@ -368,6 +435,7 @@ export class LobbyService {
       throw new AppError(404, "ERR_NOT_FOUND", `Room '${roomCode}' not found.`);
     }
 
+    this.touchRoomActivity(updated.room.id);
     const detail = toRoomDetailDto(updated);
     this.broadcaster.emitRoomConfigUpdated(detail.roomCode, {
       roomCode: detail.roomCode,
@@ -386,17 +454,36 @@ export class LobbyService {
 
     const alreadyMember = current.members.some((m) => m.userId === user.userId);
     if (alreadyMember) {
+      await this.leaveOtherOpenRooms(user, current.room.roomCode);
+      this.touchRoomActivity(current.room.id);
       return toRoomDetailDto(current);
     }
 
-    // Repository atomically enforces status === "OPEN" and members.length < mapSize (no TOCTOU)
+    // Repository atomically enforces status === "OPEN" and members.length < mapSize (no TOCTOU).
+    // Join target room first so a failed join (ERR_ROOM_FULL / ERR_ROOM_NOT_OPEN) does not evict user from old OPEN room.
     const updated = await this.repo.addRoomMember(current.room.id, user.userId);
     if (!updated) {
       throw new AppError(404, "ERR_NOT_FOUND", `Room '${roomCode}' not found.`);
     }
 
+    await this.leaveOtherOpenRooms(user, updated.room.roomCode);
+    this.touchRoomActivity(updated.room.id);
     this.broadcaster.emitRoomState(updated.room.roomCode, toRoomStatePayload(updated));
     return toRoomDetailDto(updated);
+  }
+
+  public async leaveRoomIfOpen(
+    user: AuthenticatedUser,
+    roomCode: string,
+  ): Promise<LeaveRoomResponseDto> {
+    const current = await this.repo.findRoomByCode(roomCode);
+    if (!current || current.room.status !== "OPEN") {
+      return { left: false, roomClosed: false };
+    }
+    if (!current.members.some((m) => m.userId === user.userId)) {
+      return { left: false, roomClosed: false };
+    }
+    return this.leaveRoom(user, roomCode);
   }
 
   public async leaveRoom(user: AuthenticatedUser, roomCode: string): Promise<LeaveRoomResponseDto> {
@@ -414,6 +501,9 @@ export class LobbyService {
       nextHostUserId,
       nextStatus,
     );
+    if (isLastMember) {
+      this.lastActivityByRoomId.delete(current.room.id);
+    }
     if (updated) {
       this.broadcaster.emitRoomState(updated.room.roomCode, toRoomStatePayload(updated));
     }
@@ -493,6 +583,7 @@ export class LobbyService {
       });
     }
 
+    this.lastActivityByRoomId.delete(current.room.id);
     this.broadcaster.emitRoomStarted(created.roomCode, {
       roomCode: created.roomCode,
       matchId: created.matchId,

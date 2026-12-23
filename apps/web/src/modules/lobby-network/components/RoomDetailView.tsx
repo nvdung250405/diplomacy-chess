@@ -3,6 +3,7 @@ import {
   PRESET_DEFINITIONS,
   type ArmyMode,
   type MapSize,
+  type MatchConfig,
   type MatchConfigPatch,
   type Phase1Duration,
   type PresetId,
@@ -43,6 +44,19 @@ const PRESET_SHORT_LABELS: Readonly<Record<PresetId, string>> = {
   GRAND_12: "Đại chiến 12",
   CLASSIC: "Cổ điển",
 };
+
+const PRESET_IDS: readonly PresetId[] = ["STANDARD", "BLITZ", "GRAND_12", "CLASSIC"];
+
+function findMatchingPreset(config: MatchConfig): PresetId | null {
+  const keys = Object.keys(PRESET_DEFINITIONS.STANDARD.config) as (keyof MatchConfig)[];
+  for (const pid of PRESET_IDS) {
+    const presetCfg = PRESET_DEFINITIONS[pid].config;
+    if (keys.every((k) => config[k] === presetCfg[k])) {
+      return pid;
+    }
+  }
+  return null;
+}
 
 function copyTextFallback(text: string): boolean {
   try {
@@ -315,24 +329,35 @@ export function RoomDetailView({ onLeftRoom, onResumeMatch }: RoomDetailViewProp
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <label className="col-span-2 block">
+              <div className="col-span-2" role="group" aria-label="Áp nhanh Preset">
                 <span className="mb-1 block text-slate-400">Áp nhanh Preset</span>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {(["STANDARD", "BLITZ", "GRAND_12", "CLASSIC"] as PresetId[]).map((pid) => (
-                    <button
-                      key={pid}
-                      type="button"
-                      data-preset={pid}
-                      disabled={!canEditConfig}
-                      onClick={() => void updateRoomConfig({ preset: pid })}
-                      className="rounded-md border border-slate-700 bg-slate-950 px-1 py-1.5 text-[10px] font-semibold text-amber-200 hover:border-amber-500 disabled:opacity-50"
-                      title={PRESET_DEFINITIONS[pid].description}
-                    >
-                      {PRESET_SHORT_LABELS[pid]}
-                    </button>
-                  ))}
+                  {PRESET_IDS.map((pid) => {
+                    const isActive = findMatchingPreset(currentRoom.config) === pid;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        data-preset={pid}
+                        aria-pressed={isActive}
+                        disabled={!canEditConfig}
+                        onClick={(ev) => {
+                          ev.currentTarget.blur();
+                          void updateRoomConfig({ preset: pid });
+                        }}
+                        className={`rounded-md border px-1 py-1.5 text-[10px] font-semibold transition disabled:opacity-50 ${
+                          isActive
+                            ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                            : "border-slate-700 bg-slate-950 text-amber-200 hover:border-slate-500 hover:bg-slate-900"
+                        }`}
+                        title={PRESET_DEFINITIONS[pid].description}
+                      >
+                        {PRESET_SHORT_LABELS[pid]}
+                      </button>
+                    );
+                  })}
                 </div>
-              </label>
+              </div>
 
               <label className="block">
                 <span className="mb-1 block text-slate-400">Cỡ bản đồ</span>

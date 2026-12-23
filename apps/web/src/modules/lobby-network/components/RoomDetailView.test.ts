@@ -89,4 +89,16 @@ describe("RoomDetailView config form", () => {
     );
     expect(html).not.toContain("Pha 2 (Sinh/Giải tán)");
   });
+
+  it("renders preset buttons inside a role=group (not label) and marks the matching preset pressed", () => {
+    mockLobbyState.currentRoom = {
+      ...baseRoom,
+      config: resolveMatchConfig("BLITZ"),
+    };
+
+    const html = renderToStaticMarkup(createElement(RoomDetailView, { onLeftRoom: () => undefined }));
+    expect(html).toContain('role="group" aria-label="Áp nhanh Preset"');
+    expect(html).toContain('data-preset="BLITZ" aria-pressed="true"');
+    expect(html).toContain('data-preset="STANDARD" aria-pressed="false"');
+  });
 });

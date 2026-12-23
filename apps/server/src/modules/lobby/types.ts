@@ -102,6 +102,9 @@ export interface CreatedMatchSummary {
 export interface LobbyRepository {
   findRoomByCode(roomCode: string): Promise<RoomWithMembers | null>;
   listPublicRooms(filter: RoomListFilter): Promise<RoomListRepoResult>;
+  listOpenRooms(): Promise<readonly RoomWithMembers[]>;
+  listOpenRoomsByUser(userId: string): Promise<readonly RoomWithMembers[]>;
+  closeRoomIfOpen(roomId: string): Promise<RoomWithMembers | null>;
   createRoomWithHost(input: CreateRoomRepoInput): Promise<RoomWithMembers>;
   updateRoomConfig(input: UpdateRoomConfigRepoInput): Promise<RoomWithMembers | null>;
   addRoomMember(roomId: string, userId: string): Promise<RoomWithMembers | null>;

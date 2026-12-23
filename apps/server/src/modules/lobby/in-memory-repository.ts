@@ -98,6 +98,36 @@ export class InMemoryLobbyRepository implements LobbyRepository {
     return { rooms: page, hasMore };
   }
 
+  public async listOpenRooms(): Promise<readonly RoomWithMembers[]> {
+    return Array.from(this.roomsById.values())
+      .filter((room) => room.status === "OPEN")
+      .map((room) => this.buildRoomWithMembers(room));
+  }
+
+  public async listOpenRoomsByUser(userId: string): Promise<readonly RoomWithMembers[]> {
+    const result: RoomWithMembers[] = [];
+    for (const room of this.roomsById.values()) {
+      if (room.status !== "OPEN") continue;
+      const members = this.membersByRoomId.get(room.id) ?? [];
+      if (members.some((m) => m.userId === userId)) {
+        result.push(this.buildRoomWithMembers(room));
+      }
+    }
+    return result;
+  }
+
+  public async closeRoomIfOpen(roomId: string): Promise<RoomWithMembers | null> {
+    const existing = this.roomsById.get(roomId);
+    if (!existing || existing.status !== "OPEN") return null;
+    const updated: RoomRecord = {
+      ...existing,
+      status: "CLOSED",
+    };
+    this.roomsById.set(existing.id, updated);
+    this.membersByRoomId.set(existing.id, []);
+    return this.buildRoomWithMembers(updated);
+  }
+
   public async createRoomWithHost(input: CreateRoomRepoInput): Promise<RoomWithMembers> {
     const roomCode = input.roomCode.toUpperCase();
     const userSummary = await this.resolveUserSummary(input.hostUserId);
