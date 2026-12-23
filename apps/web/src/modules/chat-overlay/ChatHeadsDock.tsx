@@ -121,6 +121,20 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
 
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedPeers, setSelectedPeers] = useState<WarlordId[]>([]);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 639px)").matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(max-width: 639px)");
+    const onChange = (ev: MediaQueryListEvent): void => setIsMobile(ev.matches);
+    setIsMobile(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
 
   if (
     matchState.viewerRole !== "PLAYER" ||
@@ -160,11 +174,15 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
     sendMessageForTarget({ type: "PRIVATE", channelId });
   };
 
+  const visibleOpenChannelIds = isMobile
+    ? openPrivateChannelIds.slice(-1)
+    : openPrivateChannelIds;
+
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-30 flex items-end gap-3">
-      {/* Up to 2 open private chat windows side-by-side */}
+    <div className="pointer-events-none fixed right-4 bottom-4 z-30 flex items-end gap-3 max-sm:right-2.5 max-sm:bottom-[calc(4.75rem+env(safe-area-inset-bottom))]">
+      {/* Up to 2 open private chat windows side-by-side (latest 1 on mobile) */}
       <div className="flex items-end gap-2">
-        {openPrivateChannelIds.map((channelId) => {
+        {visibleOpenChannelIds.map((channelId) => {
           const channel = privateChannels.find((c) => c.channelId === channelId);
           if (!channel) return null;
           const title = formatPrivateChannelTitle(
@@ -186,7 +204,7 @@ export function ChatHeadsDock({ matchState, onReportMessage }: ChatHeadsDockProp
           return (
             <div
               key={channelId}
-              className="pointer-events-auto flex h-72 w-64 flex-col overflow-hidden rounded-2xl border bg-slate-950/95 shadow-2xl backdrop-blur-md"
+              className="pointer-events-auto flex h-72 w-64 flex-col overflow-hidden rounded-2xl border bg-slate-950/95 shadow-2xl backdrop-blur-md max-sm:fixed max-sm:inset-x-3 max-sm:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] max-sm:z-40 max-sm:w-auto"
               style={{ borderColor: accent }}
               onClick={() => setFocusedTarget(target)}
             >

@@ -32,6 +32,16 @@ import {
 } from "react";
 import { ARROW_COLORS, classifyArrowVisual } from "./arrows.js";
 import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
+import {
+  DRAG_THRESHOLD_MOUSE_PX,
+  DRAG_THRESHOLD_TOUCH_PX,
+  LONG_PRESS_DURATION_MS,
+  MAX_MAP_ZOOM,
+  MIN_MAP_ZOOM,
+  computePinchTransform,
+  computeSvgScale,
+  type Point2D,
+} from "./touch-math.js";
 
 export const SHOW_PROVINCE_LABELS_STORAGE_KEY = "daiviet_show_province_labels";
 
@@ -285,10 +295,22 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   const [internalShowLabels, setInternalShowLabels] = useState(() => loadShowProvinceLabels(true));
   const showProvinceLabels = controlledShowLabels ?? internalShowLabels;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const zoomRef = useRef(1);
+  const panRef = useRef<Point2D>({ x: 0, y: 0 });
+  const activePointersRef = useRef(new Map<number, Point2D>());
+  const pinchRef = useRef<{
+    startZoom: number;
+    startPan: Point2D;
+    startDist: number;
+    startMidSvg: Point2D;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
     pointerId: number | null;
+    pointerType: string;
     startX: number;
     startY: number;
     originX: number;
@@ -297,27 +319,54 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     active: false,
     moved: false,
     pointerId: null,
+    pointerType: "mouse",
     startX: 0,
     startY: 0,
     originX: 0,
     originY: 0,
   });
 
+  zoomRef.current = zoom;
+  panRef.current = pan;
+
+  const clearLongPressTimer = useCallback((): void => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearLongPressTimer, [clearLongPressTimer]);
+
   const resetView = useCallback((): void => {
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, []);
 
   const zoomIn = useCallback((): void => {
-    setZoom((z) => Math.min(3.0, Number((z * 1.18).toFixed(2))));
+    setZoom((z) => {
+      const next = Math.min(MAX_MAP_ZOOM, Number((z * 1.18).toFixed(2)));
+      zoomRef.current = next;
+      return next;
+    });
   }, []);
 
   const zoomOut = useCallback((): void => {
-    setZoom((z) => Math.max(0.6, Number((z * 0.85).toFixed(2))));
+    setZoom((z) => {
+      const next = Math.max(MIN_MAP_ZOOM, Number((z * 0.85).toFixed(2)));
+      zoomRef.current = next;
+      return next;
+    });
   }, []);
 
   const panBy = useCallback((dx: number, dy: number): void => {
-    setPan((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+    setPan((prev) => {
+      const next = { x: prev.x + dx, y: prev.y + dy };
+      panRef.current = next;
+      return next;
+    });
   }, []);
 
   const toggleProvinceLabels = useCallback((): void => {
@@ -346,7 +395,11 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     const onWheel = (ev: globalThis.WheelEvent): void => {
       ev.preventDefault();
       const factor = ev.deltaY < 0 ? 1.12 : 0.89;
-      setZoom((prev) => Math.max(0.6, Math.min(3.0, Number((prev * factor).toFixed(3)))));
+      setZoom((prev) => {
+        const next = Math.max(MIN_MAP_ZOOM, Math.min(MAX_MAP_ZOOM, Number((prev * factor).toFixed(3))));
+        zoomRef.current = next;
+        return next;
+      });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
@@ -567,44 +620,173 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     return map;
   }, [isInteractive, showLastRoundOverlay, draftOrders]);
 
-  const handlePointerDown = (ev: ReactPointerEvent<SVGSVGElement>): void => {
-    if (ev.pointerType === "mouse" && ev.button !== 0) return;
-    dragRef.current = {
-      active: true,
-      moved: false,
-      pointerId: ev.pointerId,
-      startX: ev.clientX,
-      startY: ev.clientY,
-      originX: pan.x,
-      originY: pan.y,
+  const clientToSvgPoint = (clientX: number, clientY: number): Point2D => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      return { x: clientX, y: clientY };
+    }
+    const scale = computeSvgScale(rect.width, rect.height, geometry.viewW, geometry.viewH);
+    const offsetX = (rect.width - geometry.viewW * scale) / 2;
+    const offsetY = (rect.height - geometry.viewH * scale) / 2;
+    return {
+      x: (clientX - rect.left - offsetX) / scale,
+      y: (clientY - rect.top - offsetY) / scale,
     };
   };
 
+  const getPinchMetrics = (pointers: Map<number, Point2D>): { dist: number; midSvg: Point2D } | null => {
+    const entries = [...pointers.values()];
+    const p1 = entries[0];
+    const p2 = entries[1];
+    if (!p1 || !p2) return null;
+    const s1 = clientToSvgPoint(p1.x, p1.y);
+    const s2 = clientToSvgPoint(p2.x, p2.y);
+    return {
+      dist: Math.hypot(s2.x - s1.x, s2.y - s1.y),
+      midSvg: { x: (s1.x + s2.x) / 2, y: (s1.y + s2.y) / 2 },
+    };
+  };
+
+  const handlePointerDown = (ev: ReactPointerEvent<SVGSVGElement>): void => {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+
+    activePointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (activePointersRef.current.size === 1) {
+      longPressTriggeredRef.current = false;
+      pinchRef.current = null;
+      dragRef.current = {
+        active: true,
+        moved: false,
+        pointerId: ev.pointerId,
+        pointerType: ev.pointerType,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        originX: panRef.current.x,
+        originY: panRef.current.y,
+      };
+      return;
+    }
+
+    if (activePointersRef.current.size === 2) {
+      clearLongPressTimer();
+      dragRef.current.moved = true;
+      ev.currentTarget.setPointerCapture?.(ev.pointerId);
+      const metrics = getPinchMetrics(activePointersRef.current);
+      if (metrics) {
+        pinchRef.current = {
+          startZoom: zoomRef.current,
+          startPan: { x: panRef.current.x, y: panRef.current.y },
+          startDist: metrics.dist,
+          startMidSvg: metrics.midSvg,
+        };
+      }
+    }
+  };
+
   const handlePointerMove = (ev: ReactPointerEvent<SVGSVGElement>): void => {
-    if (!dragRef.current.active || dragRef.current.pointerId !== ev.pointerId) return;
-    const dx = ev.clientX - dragRef.current.startX;
-    const dy = ev.clientY - dragRef.current.startY;
-    if (!dragRef.current.moved && Math.hypot(dx, dy) > 4) {
+    if (!activePointersRef.current.has(ev.pointerId)) return;
+    activePointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (activePointersRef.current.size === 2 && pinchRef.current) {
+      const metrics = getPinchMetrics(activePointersRef.current);
+      if (!metrics) return;
+      const next = computePinchTransform({
+        startZoom: pinchRef.current.startZoom,
+        startPan: pinchRef.current.startPan,
+        startDist: pinchRef.current.startDist,
+        startMidSvg: pinchRef.current.startMidSvg,
+        currentDist: metrics.dist,
+        currentMidSvg: metrics.midSvg,
+        minZoom: MIN_MAP_ZOOM,
+        maxZoom: MAX_MAP_ZOOM,
+      });
+      zoomRef.current = next.zoom;
+      panRef.current = next.pan;
+      setZoom(next.zoom);
+      setPan(next.pan);
+      return;
+    }
+
+    if (
+      activePointersRef.current.size !== 1 ||
+      !dragRef.current.active ||
+      dragRef.current.pointerId !== ev.pointerId
+    ) {
+      return;
+    }
+
+    const dxClient = ev.clientX - dragRef.current.startX;
+    const dyClient = ev.clientY - dragRef.current.startY;
+    const threshold =
+      dragRef.current.pointerType === "touch" ? DRAG_THRESHOLD_TOUCH_PX : DRAG_THRESHOLD_MOUSE_PX;
+
+    if (!dragRef.current.moved && Math.hypot(dxClient, dyClient) > threshold) {
+      clearLongPressTimer();
       dragRef.current.moved = true;
       ev.currentTarget.setPointerCapture?.(ev.pointerId);
     }
+
     if (dragRef.current.moved) {
-      setPan({ x: dragRef.current.originX + dx, y: dragRef.current.originY + dy });
+      const rect = svgRef.current?.getBoundingClientRect();
+      const scale = rect ? computeSvgScale(rect.width, rect.height, geometry.viewW, geometry.viewH) : 1;
+      const nextPan = {
+        x: dragRef.current.originX + dxClient / scale,
+        y: dragRef.current.originY + dyClient / scale,
+      };
+      panRef.current = nextPan;
+      setPan(nextPan);
     }
   };
 
   const handlePointerUp = (ev: ReactPointerEvent<SVGSVGElement>): void => {
-    if (dragRef.current.pointerId === ev.pointerId) {
-      if (dragRef.current.moved) {
-        try {
-          ev.currentTarget.releasePointerCapture?.(ev.pointerId);
-        } catch {
-          // Ignore if capture was already released
-        }
+    clearLongPressTimer();
+    activePointersRef.current.delete(ev.pointerId);
+    try {
+      ev.currentTarget.releasePointerCapture?.(ev.pointerId);
+    } catch {
+      // Ignore if capture was already released
+    }
+
+    // Re-anchor the remaining finger when transitioning from pinch (2) back to pan (1).
+    if (activePointersRef.current.size === 1) {
+      pinchRef.current = null;
+      const remaining = activePointersRef.current.entries().next().value;
+      if (remaining) {
+        const [remId, remPos] = remaining;
+        dragRef.current = {
+          active: true,
+          moved: true,
+          pointerId: remId,
+          pointerType: "touch",
+          startX: remPos.x,
+          startY: remPos.y,
+          originX: panRef.current.x,
+          originY: panRef.current.y,
+        };
       }
+      return;
+    }
+
+    if (activePointersRef.current.size === 0) {
+      pinchRef.current = null;
       dragRef.current.active = false;
       dragRef.current.pointerId = null;
     }
+  };
+
+  const handleProvinceTouchStart = (ev: ReactPointerEvent<SVGGElement>, provinceId: string): void => {
+    if (ev.pointerType !== "touch" || !isInteractive || !onProvinceRightClick) return;
+    if (activePointersRef.current.size > 0 || !orderedMineSet.has(provinceId)) return;
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      if (activePointersRef.current.size !== 1 || dragRef.current.moved) return;
+      longPressTriggeredRef.current = true;
+      dragRef.current.moved = true;
+      onProvinceRightClick(provinceId);
+      navigator.vibrate?.(15);
+    }, LONG_PRESS_DURATION_MS);
   };
 
   const selectedProvGeom = selectedUnitProvinceId
@@ -714,7 +896,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           }
         }}
         onClick={() => {
-          if (dragRef.current.moved) return;
+          if (dragRef.current.moved || longPressTriggeredRef.current) return;
           if (isInteractive && onProvinceClick) {
             onProvinceClick("");
           }
@@ -788,6 +970,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                   key={prov.id}
                   data-province-id={prov.id}
                   style={{ cursor: isInteractive ? "pointer" : "default" }}
+                  onPointerDown={(ev) => handleProvinceTouchStart(ev, prov.id)}
                   onMouseEnter={() => setHoveredProvId(prov.id)}
                   onMouseLeave={() => setHoveredProvId((prev) => (prev === prov.id ? null : prev))}
                   onContextMenu={(ev) => {
@@ -804,7 +987,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                     }
                   }}
                   onClick={(ev) => {
-                    if (dragRef.current.moved) return;
+                    if (dragRef.current.moved || longPressTriggeredRef.current) return;
                     ev.stopPropagation();
                     if (ev.shiftKey && isInteractive && onProvinceShiftClick) {
                       onProvinceShiftClick(prov.id, prov.name);
@@ -1473,10 +1656,26 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
         </g>
       </svg>
 
-      {/* Bottom-left HUD in match mode (Zoom + Legend + Map Inspector); bottom-right in preview */}
+      {/* Mobile compact reset-view button (top-right below header) */}
+      {!isPreview && (
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            resetView();
+          }}
+          aria-label="Vừa khung bản đồ"
+          title="Vừa khung bản đồ"
+          className="absolute top-14 right-3 z-20 flex min-h-10 min-w-10 items-center justify-center rounded-full border border-amber-700/50 bg-slate-950/85 text-base font-bold text-amber-200 shadow-lg backdrop-blur-md active:scale-95 sm:hidden"
+        >
+          ⌖
+        </button>
+      )}
+
+      {/* Bottom-left HUD in match mode (Zoom + Map Inspector); bottom-right in preview */}
       <div
-        className={`absolute z-20 flex flex-col gap-2 ${
-          isPreview ? "right-3 bottom-3 items-end" : "bottom-4 left-4 items-start"
+        className={`absolute z-20 flex-col gap-2 ${
+          isPreview ? "right-3 bottom-3 flex items-end" : "bottom-4 left-4 hidden items-start sm:flex"
         }`}
       >
         {/* Map Inspector card when hovering a province in match mode */}
