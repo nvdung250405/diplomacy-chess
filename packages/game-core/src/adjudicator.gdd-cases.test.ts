@@ -252,7 +252,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(nextState.units.filter((u) => u.warlordId === A)).toHaveLength(3);
   });
 
-  it("Case 06: 3-cycle is blocked when an outside attack contests a tile in the cycle", () => {
+  it("Case 06: 3-cycle is blocked when an outside attack contests a tile in the cycle (v8.0: flanked p2 has 0 DEF)", () => {
     const state = makeState({
       provinces: [makeProv("p1"), makeProv("p2"), makeProv("p3"), makeProv("b1")],
       edges: [
@@ -268,7 +268,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
         { provinceId: "b1", warlordId: B },
       ],
     });
-    const { resolution } = resolveOrders({
+    const { nextState, resolution } = resolveOrders({
       state,
       orders: [
         order(A, "p1", "ATTACK", "p2", null, 0),
@@ -280,12 +280,13 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(6),
     });
     expect(outcomeOf(resolution, "p1")?.movedTo).toBeNull();
-    expect(outcomeOf(resolution, "p2")?.movedTo).toBeNull();
+    expect(outcomeOf(resolution, "p2")?.status).toBe("DESTROYED");
     expect(outcomeOf(resolution, "p3")?.movedTo).toBeNull();
-    expect(outcomeOf(resolution, "b1")?.movedTo).toBeNull();
+    expect(outcomeOf(resolution, "b1")?.movedTo).toBe("p2");
+    expect(unitAt(nextState, "p2")).toBe(B);
   });
 
-  it("Case 07: Head-on equal Melee edge combat bounces both units", () => {
+  it("Case 07: Head-on equal Melee edge combat mutually destroys both units (v8.0)", () => {
     const state = makeState({
       provinces: [makeProv("p1"), makeProv("p2")],
       edges: [landEdge("p1", "p2")],
@@ -294,14 +295,16 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
         { provinceId: "p2", warlordId: B },
       ],
     });
-    const { resolution } = resolveOrders({
+    const { nextState, resolution } = resolveOrders({
       state,
       orders: [order(A, "p1", "ATTACK", "p2"), order(B, "p2", "ATTACK", "p1")],
       hooks: FullRelicPlugin,
       rng: mulberry32(7),
     });
-    expect(outcomeOf(resolution, "p1")?.status).toBe("BOUNCED_EDGE");
-    expect(outcomeOf(resolution, "p2")?.status).toBe("BOUNCED_EDGE");
+    expect(outcomeOf(resolution, "p1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "p2")?.status).toBe("DESTROYED");
+    expect(unitAt(nextState, "p1")).toBeUndefined();
+    expect(unitAt(nextState, "p2")).toBeUndefined();
   });
 
   it("Case 08: Unequal Melee edge combat bounces weaker and lets stronger advance", () => {
@@ -358,11 +361,11 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       hooks: FullRelicPlugin,
       rng: mulberry32(9),
     });
-    // B loses edge combat (1 vs 2) -> BOUNCED_EDGE back to capB where defense is 2 (1 + 1 Capital)
-    // At tile step: A strength 2 vs B defense 2 -> Bounce! B survives at capB!
-    expect(outcomeOf(resolution, "capB")?.status).toBe("BOUNCED_EDGE");
-    expect(unitAt(nextState, "capB")).toBe(B);
-    expect(resolution.destroyedUnits).toHaveLength(0);
+    // v8.0: B loses edge combat (1 vs 2) -> BOUNCED_EDGE back to capB where ATTACK gives 0 self-def + 1 Capital = 1 DEF
+    // At tile step: A strength 2 > B defense 1 -> B is DESTROYED and A captures capB!
+    expect(outcomeOf(resolution, "capB")?.status).toBe("DESTROYED");
+    expect(unitAt(nextState, "capB")).toBe(A);
+    expect(resolution.destroyedUnits).toEqual([{ provinceId: "capB", warlordId: B }]);
   });
 
   it("Case 10: Melee vs Raid does not trigger Edge Combat", () => {
@@ -442,11 +445,11 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       hooks: FullRelicPlugin,
       rng: mulberry32(12),
     });
-    // Edge combat: Melee 1 vs Melee 1 -> BOTH a1 & b1 bounce (Option A: a1 loses tile contribution)
-    // Tile step at b1: only a2 Crossbow (1) vs b1 def (1) -> Bounce!
-    expect(outcomeOf(resolution, "a1")?.status).toBe("BOUNCED_EDGE");
-    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_EDGE");
-    expect(unitAt(nextState, "b1")).toBe(B);
+    // v8.0 Edge combat: Melee 1 vs Melee 1 -> BOTH a1 & b1 mutually DESTROYED (Option A: a1 loses tile contribution)
+    expect(outcomeOf(resolution, "a1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(unitAt(nextState, "a1")).toBeUndefined();
+    expect(unitAt(nextState, "b1")).toBeUndefined();
   });
 
   it("Case 13: Combined Melee + Crossbow destroys defending unit and Melee enters", () => {
@@ -657,10 +660,11 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(19),
     });
     expect(unitAt(tieRes.nextState, "mid")).toBeUndefined();
-    expect(tieRes.resolution.destroyedUnits).toHaveLength(0);
-    expect(outcomeOf(tieRes.resolution, "a1")?.status).toBe("BOUNCED_TILE");
-    expect(outcomeOf(tieRes.resolution, "b1")?.status).toBe("BOUNCED_TILE");
-    expect(outcomeOf(tieRes.resolution, "c1")?.status).toBe("BOUNCED_TILE");
+    // v8.0: 1 vs 1 vs 1 tie on empty tile mutually destroys all 3 vanguards
+    expect(tieRes.resolution.destroyedUnits).toHaveLength(3);
+    expect(outcomeOf(tieRes.resolution, "a1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(tieRes.resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(tieRes.resolution, "c1")?.status).toBe("DESTROYED");
 
     // Unique highest winner: 2 vs 1 vs 1 -> A takes mid, B & C vanguards destroyed
     const winState = makeState({
@@ -724,7 +728,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(unitAt(nextState, "b2")).toBe(B);
   });
 
-  it("Case 21: Target tries to leave but bounces -> defends with base strength 1", () => {
+  it("Case 21: Target tries to leave and dies in 1v1 tie at x (v8.0)", () => {
     const state = makeState({
       provinces: [makeProv("a1"), makeProv("b1"), makeProv("c1"), makeProv("x")],
       edges: [landEdge("a1", "b1"), landEdge("b1", "x"), landEdge("c1", "x")],
@@ -744,9 +748,11 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       hooks: FullRelicPlugin,
       rng: mulberry32(21),
     });
-    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_TILE");
-    expect(outcomeOf(resolution, "a1")?.status).toBe("BOUNCED_TILE");
-    expect(unitAt(nextState, "b1")).toBe(B);
+    // v8.0: b1 and c1 tie 1v1 at x -> both DESTROYED; b1 does NOT defend b1 against a1 (0 DEF) -> A enters b1!
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "c1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "a1")?.movedTo).toBe("b1");
+    expect(unitAt(nextState, "b1")).toBe(A);
   });
 
   it("Case 22: Melee cuts standard Support", () => {
@@ -988,8 +994,11 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       hooks: FullRelicPlugin,
       rng: mulberry32(28),
     });
-    expect(outcomeOf(resolution, "a1")?.status).toBe("BOUNCED_EDGE");
-    expect(unitAt(nextState, "b1")).toBe(B);
+    // v8.0: Melee 1 vs Melee 1 on edge mutually destroys both a1 & b1
+    expect(outcomeOf(resolution, "a1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(unitAt(nextState, "a1")).toBeUndefined();
+    expect(unitAt(nextState, "b1")).toBeUndefined();
   });
 
   it("Case 29: Supporting Melee counts toward edge combat; Raid/Crossbow/third faction do not", () => {
@@ -1216,7 +1225,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(unitAt(run1.nextState, "X")).toBe(B);
     expect(unitAt(run1.nextState, "T")).toBe(A);
 
-    // Subcase B: B2(U) has orderIndex 0 -> B1 stays at T -> A2's Raid bounces!
+    // Subcase B: B2(U) has orderIndex 0 -> B1 stays at T with ATTACK (0 DEF in v8.0!) -> A2's Raid captures T!
     const run2 = resolveOrders({
       state: baseState,
       orders: [
@@ -1228,8 +1237,9 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(35),
     });
     expect(unitAt(run2.nextState, "X")).toBe(B);
-    expect(unitAt(run2.nextState, "T")).toBe(B);
-    expect(unitAt(run2.nextState, "V")).toBe(A);
+    expect(unitAt(run2.nextState, "T")).toBe(A);
+    expect(outcomeOf(run2.resolution, "T")?.status).toBe("DESTROYED");
+    expect(unitAt(run2.nextState, "V")).toBeUndefined();
   });
 
   it("Case 36: Iron Horse Raid on triangle graph rejects direct neighbor (shortest land dist 1)", () => {
@@ -1429,11 +1439,25 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(41),
     });
 
-    // Crossbow unit stays at a1 with defense 1 + 1 support = 2 -> survives B's attack 2!
-    expect(unitAt(nextState, "a1")).toBe(A);
-    expect(outcomeOf(resolution, "a1")?.status).toBe("SUCCEEDED");
-    expect(resolution.destroyedUnits).toHaveLength(0);
+    // v8.0: Crossbow unit stays at a1 with 0 self-defense + 1 support = 1 DEF
+    // Against 2 attackers (2 > 1), a1 is destroyed; support gives exactly 1 DEF vs 1 attacker.
+    expect(unitAt(nextState, "a1")).toBe(B);
+    expect(outcomeOf(resolution, "a1")?.status).toBe("DESTROYED");
     expect(nextState.relicBags[A]).toEqual([]); // valid crossbow was still consumed
+
+    const oneAtkRes = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "target", "MAGIC_CROSSBOW", 0),
+        order(A, "a2", "DEFEND", "a1", null, 1),
+        order(B, "b1", "ATTACK", "a1", null, 0),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(41),
+    });
+    expect(unitAt(oneAtkRes.nextState, "a1")).toBe(A);
+    expect(outcomeOf(oneAtkRes.resolution, "a1")?.status).toBe("SUCCEEDED");
+    expect(oneAtkRes.resolution.destroyedUnits).toHaveLength(0);
   });
 
   it("reports DESTROYED over INVALID_FALLBACK and does NOT consume the invalid order's relic", () => {
@@ -1546,11 +1570,15 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
       rng: mulberry32(44),
     });
 
+    // v8.0: 2 vs 2 tie destroys vanguard (orderIndex 0) of EACH tied faction while #2 units survive
     expect(unitAt(nextState, "empty")).toBeUndefined();
-    expect(resolution.destroyedUnits).toHaveLength(0);
-    expect(outcomeOf(resolution, "a1")?.status).toBe("BOUNCED_TILE");
+    expect(resolution.destroyedUnits).toEqual([
+      { provinceId: "a1", warlordId: A },
+      { provinceId: "b1", warlordId: B },
+    ]);
+    expect(outcomeOf(resolution, "a1")?.status).toBe("DESTROYED");
     expect(outcomeOf(resolution, "a2")?.status).toBe("BOUNCED_TILE");
-    expect(outcomeOf(resolution, "b1")?.status).toBe("BOUNCED_TILE");
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
     expect(outcomeOf(resolution, "b2")?.status).toBe("BOUNCED_TILE");
   });
 
@@ -1600,5 +1628,95 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(resolution.destroyedUnits).toEqual([{ provinceId: "b2", warlordId: B }]);
     expect(unitAt(nextState, "b2")).toBeUndefined();
     expect(unitAt(nextState, "b1")).toBe(B);
+  });
+
+  it("v8.0: IDLE unit has 0 DEF and is destroyed by 1 MELEE attacker", () => {
+    const state = makeState({
+      provinces: [makeProv("a1"), makeProv("b1")],
+      edges: [landEdge("a1", "b1")],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+      ],
+    });
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [order(A, "a1", "ATTACK", "b1")], // B submits NO order -> IDLE (0 ATK / 0 DEF)
+      hooks: FullRelicPlugin,
+      rng: mulberry32(80),
+    });
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "a1")?.movedTo).toBe("b1");
+    expect(unitAt(nextState, "b1")).toBe(A);
+  });
+
+  it("v8.0: ATTACK unit flanked from behind has 0 DEF and is destroyed by 1 MELEE attacker", () => {
+    const state = makeState({
+      provinces: [makeProv("a1"), makeProv("b1"), makeProv("c1")],
+      edges: [landEdge("a1", "b1"), landEdge("b1", "c1")],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+        { provinceId: "c1", warlordId: C },
+      ],
+    });
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "b1"),
+        order(B, "b1", "ATTACK", "c1"),
+        order(C, "c1", "DEFEND", "c1"),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(82),
+    });
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(unitAt(nextState, "b1")).toBe(A);
+    expect(unitAt(nextState, "c1")).toBe(C);
+  });
+
+  it("v8.0: 2 ATK vs 2 ATK on an occupied tile destroys 1 vanguard per attacking faction while defender survives", () => {
+    const state = makeState({
+      provinces: [
+        makeProv("a1"),
+        makeProv("a2"),
+        makeProv("b1"),
+        makeProv("b2"),
+        makeProv("def"),
+      ],
+      edges: [
+        landEdge("a1", "def"),
+        landEdge("a2", "def"),
+        landEdge("b1", "def"),
+        landEdge("b2", "def"),
+      ],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "a2", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+        { provinceId: "b2", warlordId: B },
+        { provinceId: "def", warlordId: C },
+      ],
+    });
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "def", null, 0),
+        order(A, "a2", "ATTACK", "def", null, 1),
+        order(B, "b1", "ATTACK", "def", null, 0),
+        order(B, "b2", "ATTACK", "def", null, 1),
+        order(C, "def", "DEFEND", "def", null, 0),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(83),
+    });
+    expect(unitAt(nextState, "def")).toBe(C);
+    expect(outcomeOf(resolution, "def")?.status).toBe("SUCCEEDED");
+    expect(resolution.destroyedUnits).toEqual([
+      { provinceId: "a1", warlordId: A },
+      { provinceId: "b1", warlordId: B },
+    ]);
+    expect(unitAt(nextState, "a2")).toBe(A);
+    expect(unitAt(nextState, "b2")).toBe(B);
   });
 });

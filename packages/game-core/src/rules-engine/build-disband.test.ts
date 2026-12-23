@@ -409,6 +409,82 @@ describe("rules-engine build/disband", () => {
       "p1",
       "p2",
     ]);
-    expect(result.filteredOrders.map((o) => o.unitProvinceId)).toEqual(["p1", "p2"]);
+    expect(result.filteredOrders.map((o) => o.unitProvinceId)).toEqual([
+      "p1",
+      "p2",
+      "capA",
+      "h1A",
+    ]);
+    // Newly spawned units receive explicit SELF_DEFEND orders (1 DEF under GDD v8.0)
+    const spawnedOrders = result.filteredOrders.filter(
+      (o) => o.unitProvinceId === "capA" || o.unitProvinceId === "h1A",
+    );
+    expect(spawnedOrders).toEqual([
+      {
+        warlordId: A,
+        unitProvinceId: "capA",
+        actionType: "DEFEND",
+        targetProvinceId: "capA",
+        relic: null,
+        orderIndex: 0,
+      },
+      {
+        warlordId: A,
+        unitProvinceId: "h1A",
+        actionType: "DEFEND",
+        targetProvinceId: "h1A",
+        relic: null,
+        orderIndex: 0,
+      },
+    ]);
+  });
+
+  it("v8.0: newly spawned unit from applyPreAdjudicationBuilds blocks 1 MELEE attacker via auto SELF_DEFEND", async () => {
+    const { resolveOrders } = await import("./adjudicator.js");
+    const { FullRelicPlugin } = await import("../relic-system/index.js");
+    const { mulberry32 } = await import("../map-engine/index.js");
+
+    const state: CoreGameState = {
+      roundNumber: 2,
+      config: resolveMatchConfig("STANDARD", {
+        spawnMode: "HOME_CITIES_ONLY",
+        armyMode: "ELITE_CAP",
+        eliteUnitCap: 4,
+      }),
+      map: {
+        provinces: [prov("h1A", "home", A), prov("b1")],
+        edges: [edge("h1A", "b1")],
+      },
+      units: [{ provinceId: "b1", warlordId: B }],
+      cities: [
+        { provinceId: "h1A", ownerWarlordId: A, relicClaimed: true, revealedRelic: null },
+        { provinceId: "b1", ownerWarlordId: B, relicClaimed: true, revealedRelic: null },
+      ],
+      dynamicRelicDrops: [],
+      relicBags: {},
+      eliminatedWarlords: [],
+      stalemateCounter: 0,
+    };
+
+    const pre = applyPreAdjudicationBuilds(state, { [A]: ["h1A"] }, [
+      {
+        warlordId: B,
+        unitProvinceId: "b1",
+        actionType: "ATTACK",
+        targetProvinceId: "h1A",
+        relic: null,
+        orderIndex: 0,
+      },
+    ]);
+    const res = resolveOrders({
+      state: pre.stateAfterBuild,
+      orders: pre.filteredOrders,
+      hooks: FullRelicPlugin,
+      rng: mulberry32(84),
+    });
+
+    expect(res.nextState.units.find((u) => u.provinceId === "h1A")?.warlordId).toBe(A);
+    expect(res.nextState.units.find((u) => u.provinceId === "b1")?.warlordId).toBe(B);
+    expect(res.resolution.destroyedUnits).toHaveLength(0);
   });
 });

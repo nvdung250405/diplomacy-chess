@@ -166,6 +166,7 @@ export interface MatchStoreState {
   setAction(action: ActionType): void;
   setRelic(relic: RelicType | null): void;
   assignTarget(targetProvinceId: string): boolean;
+  defendIdleUnits(): number;
   removeOrder(unitProvinceId: string): void;
   reorderDraftOrder(fromIdx: number, toIdx: number): void;
   lockOrders(): void;
@@ -363,6 +364,48 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       orders: nextOrders,
     });
     return true;
+  },
+
+  defendIdleUnits() {
+    const { matchId, matchState, draftOrders, buildSelection } = get();
+    if (!matchId || !matchState) return 0;
+    if (
+      matchState.viewerRole !== "PLAYER" ||
+      matchState.myWarlordId === null ||
+      matchState.currentPhase !== "PHASE_1_ACTION" ||
+      matchState.myOrdersLocked
+    ) {
+      return 0;
+    }
+
+    const orderedSet = new Set(draftOrders.map((o) => o.unitProvinceId));
+    const disbandSet =
+      matchState.myPendingBuildDelta < 0 ? new Set(buildSelection) : new Set<string>();
+    const idleUnits = matchState.units.filter(
+      (u) =>
+        u.warlordId === matchState.myWarlordId &&
+        !orderedSet.has(u.provinceId) &&
+        !disbandSet.has(u.provinceId),
+    );
+    if (idleUnits.length === 0) return 0;
+
+    const nextOrders: OrderInput[] = [
+      ...draftOrders,
+      ...idleUnits.map((unit, idx) => ({
+        unitProvinceId: unit.provinceId,
+        actionType: "DEFEND" as const,
+        targetProvinceId: unit.provinceId,
+        relic: null,
+        orderIndex: draftOrders.length + idx,
+      })),
+    ];
+    set({ draftOrders: nextOrders, selectedUnitProvinceId: null, selectedRelic: null });
+    gameSocket.saveDraftOrders({
+      matchId,
+      round: matchState.currentRound,
+      orders: nextOrders,
+    });
+    return idleUnits.length;
   },
 
   removeOrder(unitProvinceId) {
