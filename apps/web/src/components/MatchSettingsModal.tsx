@@ -6,6 +6,14 @@ import {
   buildStarPoints,
 } from "../modules/board-renderer/index.js";
 import { getRelicLabel } from "../modules/tactical-controls/helpers.js";
+import {
+  DEFAULT_KEYBINDS,
+  KEYBIND_ACTION_LIST,
+  formatKeyCodeLabel,
+  isForbiddenKeyCode,
+  type KeybindAction,
+  type KeybindMap,
+} from "../modules/tactical-controls/keybinds.js";
 import { buildReplaySummaryStats } from "../modules/tactical-controls/replay-helpers.js";
 import { SHORTCUT_GROUPS } from "./KeyboardShortcutsModal.js";
 import { RULES_TABS, type RulesTabId } from "./RulesModal.js";
@@ -20,10 +28,15 @@ export interface MatchSettingsModalProps {
   readonly matchState: PlayerScopedMatchState;
   readonly showProvinceLabels: boolean;
   readonly showLastRoundOverlay: boolean;
+  readonly showKeybindBadges?: boolean;
+  readonly keybinds?: Readonly<KeybindMap>;
   readonly onChangeTab: (tab: MatchSettingsTab) => void;
   readonly onChangeHelpSubTab: (sub: MatchSettingsHelpSubTab) => void;
   readonly onToggleProvinceLabels: () => void;
   readonly onToggleLastRoundOverlay: (show: boolean) => void;
+  readonly onToggleKeybindBadges?: () => void;
+  readonly onRebindKey?: (action: KeybindAction, newCode: string) => void;
+  readonly onResetKeybinds?: () => void;
   readonly onOpenReplayBar: () => void;
   readonly onVoteDraw: (accept: boolean) => void;
   readonly onSurrender: () => void;
@@ -44,10 +57,15 @@ export function MatchSettingsModal({
   matchState,
   showProvinceLabels,
   showLastRoundOverlay,
+  showKeybindBadges = true,
+  keybinds = DEFAULT_KEYBINDS,
   onChangeTab,
   onChangeHelpSubTab,
   onToggleProvinceLabels,
   onToggleLastRoundOverlay,
+  onToggleKeybindBadges,
+  onRebindKey,
+  onResetKeybinds,
   onOpenReplayBar,
   onVoteDraw,
   onSurrender,
@@ -55,16 +73,45 @@ export function MatchSettingsModal({
 }: MatchSettingsModalProps) {
   const [rulesTab, setRulesTab] = useState<RulesTabId>("TARGET");
   const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [recordingAction, setRecordingAction] = useState<KeybindAction | null>(null);
+  const [rebindError, setRebindError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setConfirmSurrender(false);
+      setRecordingAction(null);
+      setRebindError(null);
     }
   }, [open, activeTab]);
 
   useEffect(() => {
+    if (helpSubTab !== "SHORTCUTS") {
+      setRecordingAction(null);
+      setRebindError(null);
+    }
+  }, [helpSubTab]);
+
+  useEffect(() => {
     if (!open) return;
     const onKeyDown = (ev: KeyboardEvent): void => {
+      if (recordingAction !== null) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.key === "Escape" || ev.code === "Escape") {
+          setRecordingAction(null);
+          setRebindError(null);
+          return;
+        }
+        const code = ev.code && ev.code.trim().length > 0 ? ev.code : ev.key;
+        if (isForbiddenKeyCode(code)) {
+          setRebindError("Không thể gán phím hệ thống (Esc, Enter, Tab, Shift, Ctrl, Alt...).");
+          return;
+        }
+        onRebindKey?.(recordingAction, code);
+        setRecordingAction(null);
+        setRebindError(null);
+        return;
+      }
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
@@ -73,7 +120,7 @@ export function MatchSettingsModal({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, onClose]);
+  }, [open, recordingAction, onRebindKey, onClose]);
 
   if (!open) return null;
 
@@ -218,6 +265,37 @@ export function MatchSettingsModal({
                     />
                   </button>
                 </div>
+
+                {onToggleKeybindBadges && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5">
+                    <div>
+                      <div className="font-semibold text-amber-100">
+                        Hiển thị phím tắt trên nút
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Hiện các nhãn phím như 1–5, Space, Tab trên thanh điều khiển đáy màn hình.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showKeybindBadges}
+                      aria-label="Hiển thị phím tắt trên nút"
+                      onClick={onToggleKeybindBadges}
+                      className={`relative h-6 w-11 shrink-0 rounded-full border transition ${
+                        showKeybindBadges
+                          ? "border-amber-400 bg-amber-500"
+                          : "border-slate-600 bg-slate-800"
+                      }`}
+                    >
+                      <span
+                        className={`block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
+                          showKeybindBadges ? "translate-x-5" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Legend */}
@@ -472,6 +550,67 @@ export function MatchSettingsModal({
                 </div>
               ) : (
                 <div className="space-y-3">
+                  {onRebindKey && (
+                    <section className="rounded-xl border border-amber-700/40 bg-slate-950/80 p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-bold text-amber-200">
+                            Tùy chỉnh phím chiến thuật
+                          </h3>
+                          <p className="text-[10px] text-slate-400">
+                            Bấm vào ô phím rồi nhấn phím mới (Esc để hủy). Trùng phím sẽ tự hoán đổi.
+                          </p>
+                        </div>
+                        {onResetKeybinds && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecordingAction(null);
+                              setRebindError(null);
+                              onResetKeybinds();
+                            }}
+                            className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-800"
+                          >
+                            Khôi phục mặc định
+                          </button>
+                        )}
+                      </div>
+                      {rebindError && (
+                        <div className="mb-2 rounded-lg border border-rose-500/50 bg-rose-950/50 px-2.5 py-1 text-[10px] text-rose-200">
+                          {rebindError}
+                        </div>
+                      )}
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {KEYBIND_ACTION_LIST.map(({ action, label }) => {
+                          const isRecording = recordingAction === action;
+                          return (
+                            <div
+                              key={action}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1.5"
+                            >
+                              <span className="truncate text-[11px] text-slate-200">{label}</span>
+                              <button
+                                type="button"
+                                aria-pressed={isRecording}
+                                onClick={() => {
+                                  setRebindError(null);
+                                  setRecordingAction(isRecording ? null : action);
+                                }}
+                                className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold transition ${
+                                  isRecording
+                                    ? "border-amber-400 bg-amber-500 text-slate-950"
+                                    : "border-slate-600 bg-slate-800 text-amber-100 hover:border-amber-500/60 hover:bg-slate-700"
+                                }`}
+                              >
+                                {isRecording ? "Nhấn phím..." : formatKeyCodeLabel(keybinds[action])}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
                   <h3 className="text-xs font-bold text-amber-100">Bảng phím tắt điều khiển</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {SHORTCUT_GROUPS.map((group) => (

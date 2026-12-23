@@ -5,6 +5,11 @@ import {
 } from "@diplomacy-chess/game-core";
 import { useEffect, useRef, useState } from "react";
 import { getRelicLabel } from "./helpers.js";
+import {
+  DEFAULT_KEYBINDS,
+  formatKeyCodeLabel,
+  type KeybindMap,
+} from "./keybinds.js";
 
 export interface MatchActionDockProps {
   readonly matchState: PlayerScopedMatchState;
@@ -17,6 +22,8 @@ export interface MatchActionDockProps {
   readonly disbandMode?: boolean;
   readonly pendingBuildDelta?: number;
   readonly validSpawnProvinceIds?: readonly string[];
+  readonly showKeybindBadges?: boolean;
+  readonly keybinds?: Readonly<KeybindMap>;
   readonly onLockOrders: () => void;
   readonly onUnlockOrders: () => void;
   readonly onForceAdvance: () => void;
@@ -36,6 +43,8 @@ export function MatchActionDock({
   disbandMode = false,
   pendingBuildDelta,
   validSpawnProvinceIds,
+  showKeybindBadges = true,
+  keybinds = DEFAULT_KEYBINDS,
   onLockOrders,
   onUnlockOrders,
   onForceAdvance,
@@ -107,11 +116,21 @@ export function MatchActionDock({
               ev.currentTarget.blur();
               triggerLockAction("unlock");
             }}
-            className="rounded-xl border border-emerald-400/80 bg-emerald-950/90 px-4 py-1.5 font-bold text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/80 bg-emerald-950/90 px-4 py-1.5 font-bold text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-60"
           >
-            {pendingLockAction === "unlock"
-              ? "Đang mở khóa..."
-              : "🔒 Đã khóa • Mở khóa lệnh"}
+            <span>
+              {pendingLockAction === "unlock"
+                ? "Đang mở khóa..."
+                : "🔒 Đã khóa • Mở khóa lệnh"}
+            </span>
+            {showKeybindBadges && (
+              <kbd
+                aria-hidden="true"
+                className="rounded border border-emerald-500/50 bg-emerald-900/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-100"
+              >
+                {formatKeyCodeLabel(keybinds.LOCK_ORDERS)}
+              </kbd>
+            )}
           </button>
         ) : (
           <button
@@ -122,11 +141,21 @@ export function MatchActionDock({
               ev.currentTarget.blur();
               triggerLockAction("lock");
             }}
-            className="rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
           >
-            {pendingLockAction === "lock"
-              ? "Đang khóa..."
-              : `Khóa lệnh vòng ${matchState.currentRound}`}
+            <span>
+              {pendingLockAction === "lock"
+                ? "Đang khóa..."
+                : `Khóa lệnh vòng ${matchState.currentRound}`}
+            </span>
+            {showKeybindBadges && (
+              <kbd
+                aria-hidden="true"
+                className="rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-950"
+              >
+                {formatKeyCodeLabel(keybinds.LOCK_ORDERS)}
+              </kbd>
+            )}
           </button>
         )}
 
@@ -138,13 +167,23 @@ export function MatchActionDock({
             onSelectNextUnorderedUnit?.();
           }}
           title="Chọn quân chưa có lệnh kế tiếp (Tab)"
-          className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
             allUnitsOrdered
               ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/50"
               : "border-amber-500/60 bg-amber-950/45 text-amber-200 hover:bg-amber-900/50"
           }`}
         >
-          Lệnh: {draftOrderCount}/{myUnitCount}
+          <span>
+            Lệnh: {draftOrderCount}/{myUnitCount}
+          </span>
+          {showKeybindBadges && (
+            <kbd
+              aria-hidden="true"
+              className="rounded border border-current/35 bg-slate-950/40 px-1 py-0.5 font-mono text-[9px] font-semibold opacity-90"
+            >
+              Tab
+            </kbd>
+          )}
         </button>
 
         {requiredSpawnCount > 0 && (

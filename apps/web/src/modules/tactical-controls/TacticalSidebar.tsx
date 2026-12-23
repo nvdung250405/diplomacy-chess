@@ -181,14 +181,15 @@ export function DraftOrdersRail({
   mapSnapshot,
   matchState,
   draftOrders,
-  myUnitCount,
   topOffsetPx = 198,
   onReorderOrder,
   onRemoveOrder,
 }: DraftOrdersRailProps) {
   const [ordersExpanded, setOrdersExpanded] = useState(true);
-  const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
-  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [dragState, setDragState] = useState<{ targetId: string; fromOrigIdx: number } | null>(
+    null,
+  );
+  const [dragOverOrigIdx, setDragOverOrigIdx] = useState<number | null>(null);
 
   const provinceNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -196,18 +197,45 @@ export function DraftOrdersRail({
     return map;
   }, [mapSnapshot]);
 
+  // Only show ATTACK groups where >= 2 friendly units target the exact same province
+  const collisionGroups = useMemo(() => {
+    const byTarget = new Map<string, Array<{ order: OrderInput; originalIdx: number }>>();
+    for (let originalIdx = 0; originalIdx < draftOrders.length; originalIdx += 1) {
+      const order = draftOrders[originalIdx]!;
+      if (order.actionType !== "ATTACK") continue;
+      const list = byTarget.get(order.targetProvinceId) ?? [];
+      list.push({ order, originalIdx });
+      byTarget.set(order.targetProvinceId, list);
+    }
+
+    const groups: Array<{
+      targetProvinceId: string;
+      targetName: string;
+      entries: Array<{ order: OrderInput; originalIdx: number }>;
+    }> = [];
+    for (const [targetProvinceId, entries] of byTarget.entries()) {
+      if (entries.length < 2) continue;
+      entries.sort((a, b) => a.order.orderIndex - b.order.orderIndex);
+      groups.push({
+        targetProvinceId,
+        targetName: provinceNameById.get(targetProvinceId) ?? targetProvinceId,
+        entries,
+      });
+    }
+    return groups;
+  }, [draftOrders, provinceNameById]);
+
   const isPlayer = matchState.viewerRole === "PLAYER" && matchState.myWarlordId !== null;
   const isPhase1 =
     matchState.currentPhase === "PHASE_1_ACTION" && matchState.matchStatus === "ACTIVE";
 
-  if (!isOpen || !isPlayer || !isPhase1) return null;
+  if (!isOpen || !isPlayer || !isPhase1 || collisionGroups.length === 0) return null;
 
-  const remainingUnordered = Math.max(0, myUnitCount - draftOrders.length);
   const canDrag = !matchState.myOrdersLocked;
 
   const clearDrag = (): void => {
-    setDragFromIdx(null);
-    setDragOverIdx(null);
+    setDragState(null);
+    setDragOverOrigIdx(null);
   };
 
   return (
@@ -231,9 +259,7 @@ export function DraftOrdersRail({
             className="flex flex-1 items-center gap-1.5 text-left font-bold text-amber-200 hover:text-amber-100"
           >
             <span className="text-[10px] text-slate-400">{ordersExpanded ? "▾" : "▸"}</span>
-            <span>
-              Lệnh nháp ({draftOrders.length}/{myUnitCount})
-            </span>
+            <span>Ưu tiên trùng đích ({collisionGroups.length})</span>
           </button>
           {matchState.myOrdersLocked && (
             <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
@@ -243,115 +269,133 @@ export function DraftOrdersRail({
         </div>
 
         {ordersExpanded && (
-          <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {draftOrders.length === 0 ? (
-              <p className="px-1.5 py-1 text-[11px] text-slate-400">
-                Chưa có lệnh • <kbd className="font-mono text-amber-200">Tab</kbd> để chọn quân
-              </p>
-            ) : (
-              <div className="space-y-1">
-                {draftOrders.map((order, idx) => {
-                  const isDropTarget =
-                    dragOverIdx === idx && dragFromIdx !== null && dragFromIdx !== idx;
-                  return (
-                    <div
-                      key={order.unitProvinceId}
-                      draggable={canDrag}
-                      onDragStart={(ev) => {
-                        if (!canDrag) return;
-                        setDragFromIdx(idx);
-                        ev.dataTransfer.effectAllowed = "move";
-                        ev.dataTransfer.setData("text/plain", String(idx));
-                      }}
-                      onDragOver={(ev) => {
-                        if (!canDrag || dragFromIdx === null) return;
-                        ev.preventDefault();
-                        ev.dataTransfer.dropEffect = "move";
-                        if (dragOverIdx !== idx) setDragOverIdx(idx);
-                      }}
-                      onDragLeave={() => {
-                        if (dragOverIdx === idx) setDragOverIdx(null);
-                      }}
-                      onDrop={(ev) => {
-                        if (!canDrag) return;
-                        ev.preventDefault();
-                        const from = dragFromIdx;
-                        clearDrag();
-                        if (from !== null && from !== idx) {
-                          onReorderOrder(from, idx);
-                        }
-                      }}
-                      onDragEnd={clearDrag}
-                      className={`flex items-center gap-1 rounded-lg border bg-slate-900/90 px-1.5 py-1 transition ${
-                        isDropTarget
-                          ? "border-amber-400 ring-1 ring-amber-400/60"
-                          : dragFromIdx === idx
-                            ? "border-amber-500/60 opacity-60"
-                            : "border-slate-800"
-                      }`}
-                    >
-                      {canDrag && (
-                        <span
-                          title="Kéo thả để đổi thứ tự ưu tiên"
-                          className="shrink-0 cursor-grab select-none px-0.5 text-[11px] leading-none text-slate-500 hover:text-amber-300 active:cursor-grabbing"
-                        >
-                          ⋮⋮
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[11px] font-semibold text-slate-100">
-                          <span className="mr-1 font-mono text-amber-400">#{idx + 1}</span>
-                          {provinceNameById.get(order.unitProvinceId) ?? order.unitProvinceId} →{" "}
-                          {provinceNameById.get(order.targetProvinceId) ?? order.targetProvinceId}
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1.5">
+            {collisionGroups.map((group) => (
+              <div
+                key={group.targetProvinceId}
+                className="rounded-lg border border-slate-800/90 bg-slate-900/50 p-1.5"
+              >
+                <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-bold text-amber-300">
+                  <span className="truncate">→ {group.targetName}</span>
+                  <span className="shrink-0 text-slate-400">{group.entries.length} quân</span>
+                </div>
+                <div className="space-y-1">
+                  {group.entries.map((entry, groupIdx) => {
+                    const { order, originalIdx } = entry;
+                    const prevEntry = groupIdx > 0 ? group.entries[groupIdx - 1] : undefined;
+                    const nextEntry =
+                      groupIdx < group.entries.length - 1
+                        ? group.entries[groupIdx + 1]
+                        : undefined;
+                    const isSameGroupDrag = dragState?.targetId === group.targetProvinceId;
+                    const isDropTarget =
+                      isSameGroupDrag &&
+                      dragOverOrigIdx === originalIdx &&
+                      dragState.fromOrigIdx !== originalIdx;
+
+                    return (
+                      <div
+                        key={order.unitProvinceId}
+                        draggable={canDrag}
+                        onDragStart={(ev) => {
+                          if (!canDrag) return;
+                          setDragState({
+                            targetId: group.targetProvinceId,
+                            fromOrigIdx: originalIdx,
+                          });
+                          ev.dataTransfer.effectAllowed = "move";
+                          ev.dataTransfer.setData("text/plain", String(originalIdx));
+                        }}
+                        onDragOver={(ev) => {
+                          if (!canDrag || !isSameGroupDrag) return;
+                          ev.preventDefault();
+                          ev.dataTransfer.dropEffect = "move";
+                          if (dragOverOrigIdx !== originalIdx) {
+                            setDragOverOrigIdx(originalIdx);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverOrigIdx === originalIdx) setDragOverOrigIdx(null);
+                        }}
+                        onDrop={(ev) => {
+                          if (!canDrag || !isSameGroupDrag) return;
+                          ev.preventDefault();
+                          const from = dragState.fromOrigIdx;
+                          clearDrag();
+                          if (from !== originalIdx) {
+                            onReorderOrder(from, originalIdx);
+                          }
+                        }}
+                        onDragEnd={clearDrag}
+                        className={`flex items-center gap-1 rounded-lg border bg-slate-900/90 px-1.5 py-1 transition ${
+                          isDropTarget
+                            ? "border-amber-400 ring-1 ring-amber-400/60"
+                            : dragState?.fromOrigIdx === originalIdx
+                              ? "border-amber-500/60 opacity-60"
+                              : "border-slate-800"
+                        }`}
+                      >
+                        {canDrag && (
+                          <span
+                            title="Kéo thả để đổi thứ tự ưu tiên"
+                            className="shrink-0 cursor-grab select-none px-0.5 text-[11px] leading-none text-slate-500 hover:text-amber-300 active:cursor-grabbing"
+                          >
+                            ⋮⋮
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[11px] font-semibold text-slate-100">
+                            <span className="mr-1 font-mono text-amber-400">#{groupIdx + 1}</span>
+                            {provinceNameById.get(order.unitProvinceId) ?? order.unitProvinceId}
+                          </div>
+                          <div className="truncate text-[9px] text-slate-400">
+                            {getActionLabel(order.actionType)}
+                            {order.relic ? ` • ${getRelicLabel(order.relic)}` : ""}
+                          </div>
                         </div>
-                        <div className="truncate text-[9px] text-slate-400">
-                          {getActionLabel(order.actionType)}
-                          {order.relic ? ` • ${getRelicLabel(order.relic)}` : ""}
-                        </div>
+                        {canDrag && (
+                          <div className="flex shrink-0 items-center">
+                            <button
+                              type="button"
+                              disabled={!prevEntry}
+                              onClick={() =>
+                                prevEntry && onReorderOrder(originalIdx, prevEntry.originalIdx)
+                              }
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                              title="Tăng thứ tự ưu tiên"
+                              aria-label={`Tăng thứ tự ưu tiên lệnh ${groupIdx + 1}`}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!nextEntry}
+                              onClick={() =>
+                                nextEntry && onReorderOrder(originalIdx, nextEntry.originalIdx)
+                              }
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                              title="Giảm thứ tự ưu tiên"
+                              aria-label={`Giảm thứ tự ưu tiên lệnh ${groupIdx + 1}`}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveOrder(order.unitProvinceId)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-rose-300 hover:bg-rose-950"
+                              title="Xóa lệnh"
+                              aria-label={`Xóa lệnh ${groupIdx + 1}`}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {canDrag && (
-                        <div className="flex shrink-0 items-center">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => onReorderOrder(idx, idx - 1)}
-                            className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                            title="Tăng thứ tự ưu tiên"
-                            aria-label={`Tăng thứ tự ưu tiên lệnh ${idx + 1}`}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === draftOrders.length - 1}
-                            onClick={() => onReorderOrder(idx, idx + 1)}
-                            className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                            title="Giảm thứ tự ưu tiên"
-                            aria-label={`Giảm thứ tự ưu tiên lệnh ${idx + 1}`}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveOrder(order.unitProvinceId)}
-                            className="flex h-5 w-5 items-center justify-center rounded text-[10px] text-rose-300 hover:bg-rose-950"
-                            title="Xóa lệnh"
-                            aria-label={`Xóa lệnh ${idx + 1}`}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {remainingUnordered > 0 && (
-                  <p className="px-1 pt-0.5 text-[10px] text-amber-300/85">
-                    Còn {remainingUnordered} quân mặc định Tự thủ
-                  </p>
-                )}
+                    );
+                  })}
+                </div>
               </div>
-            )}
+            ))}
           </div>
         )}
       </section>

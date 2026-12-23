@@ -27,8 +27,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
 import { ARROW_COLORS, classifyArrowVisual } from "./arrows.js";
 import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
@@ -63,12 +63,6 @@ export interface MapBoardSvgHandle {
   toggleProvinceLabels: () => void;
 }
 
-export interface SelectedUnitPillPosition {
-  readonly x: number;
-  readonly y: number;
-  readonly placeBelow: boolean;
-}
-
 export interface MapBoardSvgProps {
   readonly mapSnapshot: MapSnapshotV25;
   readonly mode?: "preview" | "match" | "replay";
@@ -82,6 +76,7 @@ export interface MapBoardSvgProps {
   readonly draftOrders?: readonly OrderInput[];
   readonly lastRoundResolution?: RoundResolution | null;
   readonly showLastRoundOverlay?: boolean;
+  readonly phase2FxResolution?: RoundResolution | null;
   readonly showProvinceLabels?: boolean;
   readonly selectedUnitProvinceId?: string | null;
   readonly selectedAction?: ActionType;
@@ -95,7 +90,6 @@ export interface MapBoardSvgProps {
   readonly onProvinceShiftClick?: (provinceId: string, provinceName: string) => void;
   readonly onProvinceRightClick?: (provinceId: string) => void;
   readonly onProvinceDoubleClick?: (provinceId: string) => void;
-  readonly renderSelectedUnitPill?: (pos: SelectedUnitPillPosition) => ReactNode;
   readonly className?: string;
 }
 
@@ -267,6 +261,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     draftOrders = [],
     lastRoundResolution = null,
     showLastRoundOverlay = false,
+    phase2FxResolution = null,
     showProvinceLabels: controlledShowLabels,
     selectedUnitProvinceId = null,
     selectedAction = "ATTACK",
@@ -280,7 +275,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     onProvinceShiftClick,
     onProvinceRightClick,
     onProvinceDoubleClick,
-    renderSelectedUnitPill,
     className = "",
   },
   ref,
@@ -291,8 +285,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   const [internalShowLabels, setInternalShowLabels] = useState(() => loadShowProvinceLabels(true));
   const showProvinceLabels = controlledShowLabels ?? internalShowLabels;
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [viewportTick, setViewportTick] = useState(0);
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -360,16 +352,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     return () => {
       el.removeEventListener("wheel", onWheel);
     };
-  }, []);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      setViewportTick((t) => t + 1);
-    });
-    ro.observe(container);
-    return () => ro.disconnect();
   }, []);
 
   // Memoize static SVG contour geometry keyed by (preset, seed)
@@ -644,25 +626,63 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
 
   const unitRadius = Math.max(7.5, geometry.cellSize * 0.34);
 
-  const selectedUnitPillPos = useMemo<SelectedUnitPillPosition | null>(() => {
-    void viewportTick;
-    if (!renderSelectedUnitPill || !selectedProvGeom || !svgRef.current || !containerRef.current) {
-      return null;
+  const fxMoves = useMemo(() => {
+    const map = new Map<string, { dx: number; dy: number; kind: "slide" | "bounce" }>();
+    if (!phase2FxResolution) return map;
+    for (const outcome of phase2FxResolution.outcomes) {
+      const origin = geometry.provinceById[outcome.order.unitProvinceId];
+      if (!origin) continue;
+      if (
+        outcome.status === "SUCCEEDED" &&
+        outcome.movedTo &&
+        outcome.movedTo !== outcome.order.unitProvinceId
+      ) {
+        const dest = geometry.provinceById[outcome.movedTo];
+        if (dest) {
+          map.set(outcome.movedTo, {
+            dx: origin.cx - dest.cx,
+            dy: origin.cy - dest.cy,
+            kind: "slide",
+          });
+        }
+      } else if (
+        (outcome.status === "BOUNCED_TILE" ||
+          outcome.status === "BOUNCED_EDGE" ||
+          outcome.status === "BLOCKED_DOMINO") &&
+        outcome.order.targetProvinceId !== outcome.order.unitProvinceId
+      ) {
+        const target = geometry.provinceById[outcome.order.targetProvinceId];
+        if (target) {
+          map.set(outcome.order.unitProvinceId, {
+            dx: (target.cx - origin.cx) * 0.35,
+            dy: (target.cy - origin.cy) * 0.35,
+            kind: "bounce",
+          });
+        }
+      }
     }
-    const svgRect = svgRef.current.getBoundingClientRect();
-    const containerRect = containerRef.current.getBoundingClientRect();
-    if (svgRect.width <= 0 || svgRect.height <= 0) return null;
-    const scale = Math.min(svgRect.width / geometry.viewW, svgRect.height / geometry.viewH);
-    const offsetX = (svgRect.width - geometry.viewW * scale) / 2;
-    const offsetY = (svgRect.height - geometry.viewH * scale) / 2;
-    const rawX = svgRect.left - containerRect.left + offsetX + (selectedProvGeom.cx * zoom + pan.x) * scale;
-    const rawY = svgRect.top - containerRect.top + offsetY + (selectedProvGeom.cy * zoom + pan.y) * scale;
-    const unitPxR = unitRadius * zoom * scale;
-    const placeBelow = rawY < 130;
-    const clampedX = Math.max(132, Math.min(containerRect.width - 132, rawX));
-    const y = placeBelow ? rawY + unitPxR + 10 : rawY - unitPxR - 10;
-    return { x: Math.round(clampedX), y: Math.round(y), placeBelow };
-  }, [renderSelectedUnitPill, selectedProvGeom, geometry.viewW, geometry.viewH, zoom, pan.x, pan.y, unitRadius, viewportTick]);
+    return map;
+  }, [phase2FxResolution, geometry.provinceById]);
+
+  const fxCrossbowBeams = useMemo(() => {
+    if (!phase2FxResolution) return [];
+    const beams: Array<{ key: string; x1: number; y1: number; x2: number; y2: number }> = [];
+    for (const outcome of phase2FxResolution.outcomes) {
+      if (outcome.order.relic !== "MAGIC_CROSSBOW") continue;
+      if (outcome.order.unitProvinceId === outcome.order.targetProvinceId) continue;
+      const from = geometry.provinceById[outcome.order.unitProvinceId];
+      const to = geometry.provinceById[outcome.order.targetProvinceId];
+      if (!from || !to) continue;
+      beams.push({
+        key: `beam-${outcome.order.warlordId}-${outcome.order.unitProvinceId}-${outcome.order.targetProvinceId}`,
+        x1: from.cx,
+        y1: from.cy,
+        x2: to.cx,
+        y2: to.cy,
+      });
+    }
+    return beams;
+  }, [phase2FxResolution, geometry.provinceById]);
 
   const destroyedOverlayIds = useMemo(() => {
     if (!showLastRoundOverlay || !lastRoundResolution) return [];
@@ -675,7 +695,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
 
   return (
     <div
-      ref={containerRef}
       className={`relative h-full w-full overflow-hidden bg-[#2d515d] select-none ${
         isPreview ? "rounded-xl border border-amber-900/50" : mode === "replay" ? "p-0" : "pt-12 pb-14"
       } ${className}`}
@@ -1077,9 +1096,21 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                 const hasDraftOrder = isMine && orderedMineSet.has(unit.provinceId);
                 const selfDefRelic = selfDefendOrders.get(unit.provinceId);
                 const r = unitRadius;
+                const fx = fxMoves.get(unit.provinceId);
+                const fxKey = phase2FxResolution ? `-fx${phase2FxResolution.roundNumber}` : "";
+                const fxStyle: CSSProperties | undefined = fx
+                  ? ({
+                      "--dv-dx": `${fx.dx.toFixed(1)}px`,
+                      "--dv-dy": `${fx.dy.toFixed(1)}px`,
+                    } as CSSProperties)
+                  : undefined;
 
                 return (
-                  <g key={`unit-${unit.provinceId}`}>
+                  <g
+                    key={`unit-${unit.provinceId}${fx ? fxKey : ""}`}
+                    className={fx ? (fx.kind === "slide" ? "dv-fx-slide" : "dv-fx-bounce") : undefined}
+                    style={fxStyle}
+                  >
                     {selfDefRelic !== undefined && (
                       <circle
                         cx={pg.cx}
@@ -1143,6 +1174,108 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                         strokeWidth={1.1}
                       />
                     )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* LAYER 5.5: Transient Phase 2 Resolution FX (non-blocking) */}
+          {!isPreview && phase2FxResolution && (
+            <g
+              id="layer-fx"
+              key={`fx-r${phase2FxResolution.roundNumber}`}
+              pointerEvents="none"
+            >
+              {phase2FxResolution.cityOwnershipChanges.map((change) => {
+                const pg = geometry.provinceById[change.provinceId];
+                if (!pg) return null;
+                const flashColor = change.newOwner
+                  ? WARLORD_MAP[change.newOwner].color
+                  : "#e2e8f0";
+                return (
+                  <circle
+                    key={`fx-city-${change.provinceId}`}
+                    cx={pg.cx}
+                    cy={pg.cy}
+                    r={Math.max(13, geometry.cellSize * 0.56)}
+                    fill="none"
+                    stroke={flashColor}
+                    strokeWidth={3.2}
+                    className="dv-fx-city-flash"
+                  />
+                );
+              })}
+
+              {fxCrossbowBeams.map((beam) => (
+                <g key={beam.key}>
+                  <line
+                    x1={beam.x1}
+                    y1={beam.y1}
+                    x2={beam.x2}
+                    y2={beam.y2}
+                    stroke="#a855f7"
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    opacity={0.35}
+                    pathLength={100}
+                    strokeDasharray={100}
+                    className="dv-fx-beam"
+                  />
+                  <line
+                    x1={beam.x1}
+                    y1={beam.y1}
+                    x2={beam.x2}
+                    y2={beam.y2}
+                    stroke="#f3e8ff"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    className="dv-fx-beam"
+                  />
+                </g>
+              ))}
+
+              {phase2FxResolution.destroyedUnits.map((dead) => {
+                const pg = geometry.provinceById[dead.provinceId];
+                if (!pg) return null;
+                const wl = WARLORD_MAP[dead.warlordId];
+                const cross = Math.max(5.5, unitRadius * 0.65);
+                return (
+                  <g key={`fx-dead-${dead.warlordId}-${dead.provinceId}`}>
+                    <circle
+                      cx={pg.cx}
+                      cy={pg.cy}
+                      r={unitRadius}
+                      fill="none"
+                      stroke="#ef4444"
+                      strokeWidth={2.6}
+                      className="dv-fx-shockwave"
+                    />
+                    <g className="dv-fx-destroy">
+                      <circle
+                        cx={pg.cx}
+                        cy={pg.cy}
+                        r={unitRadius}
+                        fill={wl.color}
+                        stroke={wl.dark}
+                        strokeWidth={1.8}
+                        opacity={0.85}
+                      />
+                      <path
+                        d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                        stroke="#0f172a"
+                        strokeWidth={4.4}
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                        stroke="#fef2f2"
+                        strokeWidth={2.2}
+                        strokeLinecap="round"
+                      />
+                    </g>
                   </g>
                 );
               })}
@@ -1446,25 +1579,6 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           </button>
         </div>
       </div>
-
-      {/* Floating Mini Action Pill anchored to the selected unit on screen */}
-      {renderSelectedUnitPill && selectedUnitPillPos && (
-        <div
-          onPointerDown={(ev) => ev.stopPropagation()}
-          onClick={(ev) => ev.stopPropagation()}
-          onDoubleClick={(ev) => ev.stopPropagation()}
-          onContextMenu={(ev) => ev.stopPropagation()}
-          className={`pointer-events-auto absolute z-30 -translate-x-1/2 ${
-            selectedUnitPillPos.placeBelow ? "" : "-translate-y-full"
-          }`}
-          style={{
-            left: `${selectedUnitPillPos.x}px`,
-            top: `${selectedUnitPillPos.y}px`,
-          }}
-        >
-          {renderSelectedUnitPill(selectedUnitPillPos)}
-        </div>
-      )}
     </div>
   );
 });
