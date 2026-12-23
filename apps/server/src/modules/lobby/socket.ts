@@ -48,8 +48,11 @@ function readSocketToken(socket: Socket): string | null {
   return extractBearerToken(typeof headerAuth === "string" ? headerAuth : undefined);
 }
 
+export const DEFAULT_DISCONNECT_GRACE_MS = 60_000;
+
 export interface LobbySocketGatewayOptions {
   readonly joinRateLimit?: RateLimitConfig;
+  readonly disconnectGraceMs?: number;
 }
 
 export function attachLobbySocketGateway(
@@ -67,6 +70,80 @@ export function attachLobbySocketGateway(
   });
 
   const joinRateLimiter = new RateLimiter(options.joinRateLimit ?? { max: 30, windowMs: 10_000 });
+  const disconnectGraceMs = options.disconnectGraceMs ?? DEFAULT_DISCONNECT_GRACE_MS;
+
+  // Track connected socket counts per (roomCode, userId) and pending disconnect grace timers
+  const roomSocketCounts = new Map<string, Map<string, number>>();
+  const socketJoinedRooms = new Map<string, Set<string>>();
+  const disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const timerKey = (roomCode: string, userId: string): string => `${roomCode}:${userId}`;
+
+  const cancelDisconnectTimer = (roomCode: string, userId: string): void => {
+    const key = timerKey(roomCode, userId);
+    const existing = disconnectTimers.get(key);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      disconnectTimers.delete(key);
+    }
+  };
+
+  const trackSocketJoin = (socketId: string, roomCode: string, userId: string): void => {
+    cancelDisconnectTimer(roomCode, userId);
+
+    let joined = socketJoinedRooms.get(socketId);
+    if (!joined) {
+      joined = new Set<string>();
+      socketJoinedRooms.set(socketId, joined);
+    }
+    if (joined.has(roomCode)) return;
+    joined.add(roomCode);
+
+    let counts = roomSocketCounts.get(roomCode);
+    if (!counts) {
+      counts = new Map<string, number>();
+      roomSocketCounts.set(roomCode, counts);
+    }
+    counts.set(userId, (counts.get(userId) ?? 0) + 1);
+  };
+
+  const releaseSocketFromRoom = (
+    socketId: string,
+    roomCode: string,
+    user: AuthenticatedUser,
+  ): void => {
+    const joined = socketJoinedRooms.get(socketId);
+    if (!joined || !joined.delete(roomCode)) return;
+
+    const counts = roomSocketCounts.get(roomCode);
+    if (!counts) return;
+    const nextCount = (counts.get(user.userId) ?? 0) - 1;
+    if (nextCount > 0) {
+      counts.set(user.userId, nextCount);
+      return;
+    }
+
+    counts.delete(user.userId);
+    if (counts.size === 0) {
+      roomSocketCounts.delete(roomCode);
+    }
+
+    const key = timerKey(roomCode, user.userId);
+    cancelDisconnectTimer(roomCode, user.userId);
+    const handle = setTimeout(() => {
+      disconnectTimers.delete(key);
+      const liveCount = roomSocketCounts.get(roomCode)?.get(user.userId) ?? 0;
+      if (liveCount > 0) return;
+      void lobbyService.leaveRoomIfOpen(user, roomCode).catch((error: unknown) => {
+        app.log.error(
+          { err: error, roomCode, userId: user.userId },
+          "Failed to auto-leave OPEN room after disconnect grace period",
+        );
+      });
+    }, disconnectGraceMs);
+    handle.unref?.();
+    disconnectTimers.set(key, handle);
+  };
 
   const broadcaster = new SocketLobbyBroadcaster(io);
   lobbyService.setBroadcaster(broadcaster);
@@ -135,6 +212,9 @@ export function attachLobbySocketGateway(
         }
 
         await socket.join(socketRoomName(roomCode));
+        if (ctx.state.status === "OPEN" && ctx.memberUserIds.includes(user.userId)) {
+          trackSocketJoin(socket.id, roomCode, user.userId);
+        }
         socket.emit("room:state", ctx.state);
       } catch (error) {
         app.log.error({ err: error }, "Unhandled lobby socket error on room:join");
@@ -155,11 +235,33 @@ export function attachLobbySocketGateway(
         return;
       }
 
-      await socket.leave(socketRoomName(parsed.data.roomCode));
+      const roomCode = parsed.data.roomCode.toUpperCase();
+      const user = (socket.data as SocketData).authUser;
+      if (user) {
+        releaseSocketFromRoom(socket.id, roomCode, user);
+      }
+      await socket.leave(socketRoomName(roomCode));
+    });
+
+    socket.on("disconnect", () => {
+      const user = (socket.data as SocketData).authUser;
+      const joined = socketJoinedRooms.get(socket.id);
+      if (user && joined) {
+        for (const roomCode of [...joined]) {
+          releaseSocketFromRoom(socket.id, roomCode, user);
+        }
+      }
+      socketJoinedRooms.delete(socket.id);
     });
   });
 
   app.addHook("onClose", async () => {
+    for (const handle of disconnectTimers.values()) {
+      clearTimeout(handle);
+    }
+    disconnectTimers.clear();
+    roomSocketCounts.clear();
+    socketJoinedRooms.clear();
     await new Promise<void>((resolve) => {
       io.close(() => resolve());
     });

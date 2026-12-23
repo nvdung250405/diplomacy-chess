@@ -290,6 +290,10 @@ erDiagram
   - **Ghi bền vững ngay khi khóa lệnh (`order:lock`):** Khi người chơi bấm khóa lệnh (hoặc mở khóa `order:unlock`) trong Pha 1, `persistence-replay` ghi/cập nhật ngay bản ghi `round_orders` (gồm cả `orders_json` và `build_provinces`) xuống PostgreSQL.
   - Mỗi lần chuyển sang vòng mới (cuối `PHASE_2_RESOLVE`, hoặc `PHASE_2_BUILD_DISBAND` đối với trận cũ), server ghi nguyên tử `round_snapshots` + `matches.current_phase` + `phase_ends_at` xuống PostgreSQL.
   - Khi container khởi động lại giữa trận (kể cả giữa Pha 1), `persistence-replay` quét các bản ghi `matches` có `status = 'ACTIVE'`, nạp `round_snapshots` gần nhất **kèm toàn bộ `round_orders` đã khóa của `current_round` (khôi phục cả `buildProvinces` vào `buildSubmissions`)** lên RAM để không mất lệnh/lựa chọn sinh-giải tán đã chốt và không phạt AFK oan; sau đó tính lại timer theo `phase_ends_at` (nếu quá hạn trong lúc downtime thì gia hạn ân hạn 15s rồi mới phân xử để người chơi kịp reconnect).
+- **Vòng đời & Tự động dọn phòng `OPEN` (Room Lifecycle):**
+  - Mỗi người dùng chỉ ở tối đa **1 phòng `OPEN`**: khi gọi `createRoom` hoặc `joinRoom` hợp lệ, server tự gọi `leaveRoom` khỏi phòng `OPEN` cũ (chuyển quyền Chủ phòng nếu còn người, hoặc chuyển `CLOSED` nếu là người cuối cùng).
+  - **Grace period khi mất kết nối (`60s`):** Theo dõi số socket đang mở theo `(roomCode, userId)`; khi về `0` (do `disconnect` hoặc `room:leave`), server lên lịch timer `60_000ms`. Nếu người chơi `room:join` lại trong thời gian chờ thì hủy timer; quá hạn mà phòng vẫn `OPEN` thì tự rời phòng.
+  - **Idle TTL (`20 phút`):** Server quét định kỳ mỗi `60_000ms` (và 1 lần lúc khởi động) để đóng (`CLOSED`) các phòng `OPEN` không phát sinh hoạt động (tạo / join / cập nhật cấu hình) quá `20 phút`; không ảnh hưởng phòng `IN_GAME`. Toàn bộ timer/interval được dọn sạch trong hook `onClose`.
 
 ### 7.2. Lộ trình mở rộng ngang (Horizontal Scaling)
 

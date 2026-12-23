@@ -164,6 +164,68 @@ export class PgLobbyRepository implements LobbyRepository {
     return { rooms: hydrated, hasMore };
   }
 
+  public async listOpenRooms(): Promise<readonly RoomWithMembers[]> {
+    const rows = await this.db
+      .select()
+      .from(rooms)
+      .where(eq(rooms.status, "OPEN"))
+      .orderBy(asc(rooms.createdAt), asc(rooms.roomCode));
+
+    const roomIds = rows.map((r) => r.id);
+    const [membersByRoom, matchIds] = await Promise.all([
+      this.loadMembersForRooms(roomIds),
+      this.loadMatchIdsByRoomIds(roomIds),
+    ]);
+
+    return rows.map((row) => ({
+      room: {
+        id: row.id,
+        roomCode: row.roomCode,
+        hostUserId: row.hostUserId,
+        status: row.status,
+        isPublic: row.isPublic,
+        preset: row.preset,
+        mapSeed: row.mapSeed,
+        config: row.configJson,
+        matchId: matchIds.get(row.id) ?? null,
+        createdAt: row.createdAt,
+      },
+      members: membersByRoom.get(row.id) ?? [],
+    }));
+  }
+
+  public async listOpenRoomsByUser(userId: string): Promise<readonly RoomWithMembers[]> {
+    const rows = await this.db
+      .select({ id: rooms.id })
+      .from(rooms)
+      .innerJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
+      .where(and(eq(rooms.status, "OPEN"), eq(roomMembers.userId, userId)));
+
+    const results: RoomWithMembers[] = [];
+    for (const row of rows) {
+      const hydrated = await this.hydrateRoom(row.id);
+      if (hydrated) results.push(hydrated);
+    }
+    return results;
+  }
+
+  public async closeRoomIfOpen(roomId: string): Promise<RoomWithMembers | null> {
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(rooms)
+        .set({ status: "CLOSED" })
+        .where(and(eq(rooms.id, roomId), eq(rooms.status, "OPEN")))
+        .returning({ id: rooms.id });
+
+      if (!row) return null;
+      await tx.delete(roomMembers).where(eq(roomMembers.roomId, roomId));
+      return row.id;
+    });
+
+    if (!updated) return null;
+    return this.hydrateRoom(updated);
+  }
+
   public async createRoomWithHost(input: CreateRoomRepoInput): Promise<RoomWithMembers> {
     let roomId: string;
     try {

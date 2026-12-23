@@ -59,6 +59,7 @@ import {
 declare module "fastify" {
   interface FastifyInstance {
     matchRuntime: MatchRuntimeService;
+    lobbyService: LobbyService;
   }
 }
 
@@ -75,6 +76,9 @@ export interface BuildAppOptions {
   readonly mapPreviewRateLimit?: RateLimitConfig;
   readonly moderationRateLimit?: RateLimitConfig;
   readonly finishedMatchEvictionTtlMs?: number;
+  readonly lobbyDisconnectGraceMs?: number;
+  readonly lobbyIdleRoomTtlMs?: number;
+  readonly lobbySweepIntervalMs?: number;
   readonly logger?: boolean;
   readonly now?: () => number;
   readonly attachSocket?: boolean;
@@ -212,12 +216,16 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const moderationService = new ModerationService(moderationRepo, matchRuntimeService, chatRepo);
   const lobbyService = new LobbyService(lobbyRepo, {
     now,
+    idleRoomTtlMs: options.lobbyIdleRoomTtlMs,
+    sweepIntervalMs: options.lobbySweepIntervalMs,
     onMatchStarted: async (context) => {
       await matchRuntimeService.registerNewMatch(context);
     },
   });
+  lobbyService.startSweeper();
 
   app.decorate("matchRuntime", matchRuntimeService);
+  app.decorate("lobbyService", lobbyService);
 
   const authRateLimiter = new RateLimiter(
     options.authRateLimit ?? { max: 60, windowMs: 60_000 },
@@ -288,12 +296,15 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   );
 
   if (options.attachSocket !== false) {
-    const io = attachLobbySocketGateway(app, authService, lobbyService, effectiveCorsOrigin);
+    const io = attachLobbySocketGateway(app, authService, lobbyService, effectiveCorsOrigin, {
+      disconnectGraceMs: options.lobbyDisconnectGraceMs,
+    });
     attachMatchSocketGateway(io, matchRuntimeService, { logger: app.log });
     attachChatSocketGateway(io, chatService, { logger: app.log });
   }
 
   app.addHook("onClose", async () => {
+    lobbyService.dispose();
     matchRuntimeService.dispose();
   });
 

@@ -73,6 +73,7 @@ async function start(): Promise<void> {
   const app = buildApp({ config });
   activeApp = app;
   await app.matchRuntime.recoverActiveMatches();
+  await app.lobbyService.sweepStaleOpenRooms();
   await app.listen({ port: config.port, host: config.host });
 }
 
