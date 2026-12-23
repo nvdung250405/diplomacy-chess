@@ -37,14 +37,15 @@ import {
   useMatchStore,
 } from "../modules/lobby-network/index.js";
 import {
+  DraftOrdersRail,
   MatchActionDock,
   MatchFinishedModal,
   MatchHeaderBar,
-  OrderCommandBar,
   ReplayBar,
   ReportModal,
-  TacticalSidebar,
+  ScoreboardRail,
   getRelicAvailability,
+  getRelicLabel,
   getReplayRoundNumbers,
   pickNextUnitByTab,
   resolveShortcutCode,
@@ -157,6 +158,7 @@ export default function MatchWorkspace({
   const setChatMatchContext = useChatStore((s) => s.setMatchContext);
   const publicChatExpanded = useChatStore((s) => s.publicExpanded);
   const setPublicChatExpanded = useChatStore((s) => s.setPublicExpanded);
+  const tftChatPosition = useChatStore((s) => s.tftPosition);
 
   const [drawerOpen, setDrawerOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
@@ -851,6 +853,28 @@ export default function MatchWorkspace({
       return;
     }
 
+    if (selectedUnitProvinceId === provinceId) {
+      const existing = draftOrders.find((o) => o.unitProvinceId === provinceId);
+      const isAlreadySelfDefend =
+        existing?.actionType === "DEFEND" && existing.targetProvinceId === provinceId;
+      if (selectedAction === "DEFEND") {
+        if (!isAlreadySelfDefend || selectedRelic !== (existing?.relic ?? null)) {
+          assignTarget(provinceId);
+        } else {
+          selectUnit(null);
+        }
+        return;
+      }
+      if (!isAlreadySelfDefend) {
+        setAction("DEFEND");
+        setRelic(null);
+        assignTarget(provinceId);
+      } else {
+        selectUnit(null);
+      }
+      return;
+    }
+
     if (selectedUnitProvinceId && currentValidTargets.includes(provinceId)) {
       assignTarget(provinceId);
       return;
@@ -935,6 +959,109 @@ export default function MatchWorkspace({
     replayOpen && replayResolution ? replayResolution : matchState.lastRoundResolution;
   const displayedShowOverlay = (replayOpen && replayResolution !== null) || showLastRoundOverlay;
 
+  const canShowPublicChat =
+    matchState.config.publicChatEnabled &&
+    (matchState.viewerRole === "PLAYER" || matchState.config.spectatorChatWithAlive);
+  const draftOrdersTopOffsetPx =
+    canShowPublicChat && tftChatPosition.x < 330
+      ? Math.max(198, tftChatPosition.y + (publicChatExpanded ? 262 : 134))
+      : 64;
+
+  const renderFloatingUnitPill =
+    selectedUnitCanCommand && selectedUnitProvinceId
+      ? () => {
+          const hasDraftOrder = draftOrders.some(
+            (o) => o.unitProvinceId === selectedUnitProvinceId,
+          );
+          const validRelicOptions = getRelicAvailability(
+            matchState.myRelicBag,
+            draftOrders,
+            selectedAction,
+            matchState.config.relicMode,
+            selectedUnitProvinceId,
+          ).filter((opt) => opt.ownedCount > 0 && !opt.disabled);
+
+          return (
+            <div
+              role="toolbar"
+              aria-label={`Lệnh nhanh cho ${provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}`}
+              className="flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/70 bg-slate-950/92 px-2 py-1 text-[11px] shadow-2xl backdrop-blur-md"
+            >
+              <button
+                type="button"
+                aria-pressed={selectedAction === "ATTACK"}
+                onClick={() => setAction("ATTACK")}
+                className={`rounded-full px-2 py-0.5 font-semibold transition ${
+                  selectedAction === "ATTACK"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                ⚔ Công
+              </button>
+              <button
+                type="button"
+                aria-pressed={selectedAction === "DEFEND"}
+                onClick={() => setAction("DEFEND")}
+                className={`rounded-full px-2 py-0.5 font-semibold transition ${
+                  selectedAction === "DEFEND"
+                    ? "bg-sky-600 text-white"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                🛡 Thủ
+              </button>
+
+              {validRelicOptions.map((opt) => {
+                const active = selectedRelic === opt.relic;
+                return (
+                  <button
+                    key={opt.relic}
+                    type="button"
+                    aria-pressed={active}
+                    title={`Còn ${opt.remainingCount}/${opt.ownedCount}`}
+                    onClick={() => setRelic(active ? null : opt.relic)}
+                    className={`rounded-full border px-2 py-0.5 font-semibold transition ${
+                      active
+                        ? "border-amber-300 bg-amber-500 text-slate-950"
+                        : "border-amber-600/60 bg-slate-800 text-amber-200 hover:bg-slate-700"
+                    }`}
+                  >
+                    {getRelicLabel(opt.relic)}
+                    {opt.ownedCount > 1 ? ` (${opt.remainingCount})` : ""}
+                  </button>
+                );
+              })}
+
+              {hasDraftOrder && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeOrder(selectedUnitProvinceId);
+                    selectUnit(null);
+                  }}
+                  aria-label="Xóa lệnh nháp"
+                  title="Xóa lệnh nháp (Del)"
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-rose-300 hover:bg-rose-950"
+                >
+                  🗑
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => selectUnit(null)}
+                aria-label="Hủy chọn quân"
+                title="Hủy chọn quân (Esc)"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+          );
+        }
+      : undefined;
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#2d515d] text-slate-100">
       {/* Full-viewport interactive map */}
@@ -965,6 +1092,7 @@ export default function MatchWorkspace({
           onProvinceShiftClick={handleProvinceShiftClick}
           onProvinceRightClick={handleProvinceRightClick}
           onProvinceDoubleClick={handleProvinceDoubleClick}
+          renderSelectedUnitPill={renderFloatingUnitPill}
         />
       </div>
 
@@ -986,7 +1114,7 @@ export default function MatchWorkspace({
       <TftUrgentBorder matchState={matchState} clockOffsetMs={clockOffsetMs} />
       <TftPhaseBanner matchState={matchState} />
 
-      {/* Bottom-Center Dock (strictly 1 of 3 mutually exclusive modes) */}
+      {/* Bottom-Center Dock (always keeps MatchActionDock visible unless ReplayBar is open) */}
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 -translate-x-1/2">
         {replayOpen ? (
           <ReplayBar
@@ -998,19 +1126,6 @@ export default function MatchWorkspace({
             loading={replayLoading}
             onSelectRound={(n) => void selectReplayRound(n)}
             onClose={closeReplay}
-          />
-        ) : selectedUnitCanCommand && selectedUnitProvinceId ? (
-          <OrderCommandBar
-            provinceName={provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
-            selectedUnitProvinceId={selectedUnitProvinceId}
-            selectedAction={selectedAction}
-            selectedRelic={selectedRelic}
-            relicBag={matchState.myRelicBag}
-            relicMode={matchState.config.relicMode}
-            draftOrders={draftOrders}
-            onSelectAction={setAction}
-            onSelectRelic={setRelic}
-            onCancel={() => selectUnit(null)}
           />
         ) : (
           <MatchActionDock
@@ -1037,16 +1152,23 @@ export default function MatchWorkspace({
         )}
       </div>
 
-      {/* Right Floating Tactical Rail (TFT style) */}
-      <TacticalSidebar
+      {/* Left Floating Draft Orders Rail (below Public Chat) */}
+      <DraftOrdersRail
         isOpen={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
         mapSnapshot={mapSnapshot}
         matchState={matchState}
         draftOrders={draftOrders}
         myUnitCount={myUnitProvinceIds.length}
+        topOffsetPx={draftOrdersTopOffsetPx}
         onReorderOrder={reorderDraftOrder}
         onRemoveOrder={removeOrder}
+      />
+
+      {/* Right Floating Scoreboard Rail (TFT style) */}
+      <ScoreboardRail
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        matchState={matchState}
         onReportFaction={handleReportFaction}
       />
 

@@ -281,6 +281,7 @@ describe("unified Phase 1 build/disband and ELITE_CAP web behavior", () => {
 
     const activeState: PlayerScopedMatchState = {
       ...matchState,
+      config: { ...matchState.config, armyMode: "CLASSIC_CITY_LINKED" },
       units,
       cities: [],
     };

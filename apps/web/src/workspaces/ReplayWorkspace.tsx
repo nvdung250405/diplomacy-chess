@@ -2,7 +2,11 @@ import { WARLORD_MAP } from "@diplomacy-chess/game-core";
 import { useEffect, useState } from "react";
 import { MapBoardSvg } from "../modules/board-renderer/index.js";
 import { apiClient, type FullMatchReplay } from "../modules/lobby-network/index.js";
-import { ReplayBar, getFinishReasonLabel } from "../modules/tactical-controls/index.js";
+import {
+  ReplayBar,
+  getFinishReasonLabel,
+  type ReplayStage,
+} from "../modules/tactical-controls/index.js";
 
 export interface ReplayWorkspaceProps {
   readonly matchId: string;
@@ -12,6 +16,8 @@ export interface ReplayWorkspaceProps {
 export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorkspaceProps) {
   const [replay, setReplay] = useState<FullMatchReplay | null>(null);
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
+  const [stage, setStage] = useState<ReplayStage>("BEFORE");
+  const [isPlaying, setIsPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +37,8 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
         setReplay(data);
         const firstRound = data.rounds[0]?.roundNumber ?? null;
         setSelectedRound(firstRound);
+        setStage("BEFORE");
+        setIsPlaying(false);
       })
       .catch((err: unknown) => {
         if (!active || controller.signal.aborted) return;
@@ -44,6 +52,27 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
       controller.abort();
     };
   }, [matchId]);
+
+  // Auto-advance round every 1.6s when Play mode is active
+  useEffect(() => {
+    if (!isPlaying || !replay) return;
+    const sorted = replay.rounds.map((r) => r.roundNumber).sort((a, b) => a - b);
+    if (sorted.length === 0) return;
+
+    const timer = window.setInterval(() => {
+      setSelectedRound((prev) => {
+        const idx = prev !== null ? sorted.indexOf(prev) : -1;
+        const nextIdx = idx + 1;
+        if (nextIdx >= sorted.length) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return sorted[nextIdx] ?? prev;
+      });
+    }, 1600);
+
+    return () => window.clearInterval(timer);
+  }, [isPlaying, replay]);
 
   if (loading) {
     return (
@@ -73,6 +102,28 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
   const roundNumbers = replay.rounds.map((r) => r.roundNumber).sort((a, b) => a - b);
   const activeResolution =
     replay.rounds.find((r) => r.roundNumber === selectedRound) ?? replay.rounds[0] ?? null;
+  const activeState =
+    replay.roundStates?.find((s) => s.roundNumber === selectedRound) ??
+    replay.roundStates?.[0] ??
+    null;
+  const boardState = activeState
+    ? stage === "BEFORE"
+      ? activeState.startState
+      : activeState.endState
+    : null;
+
+  const handleTogglePlay = (): void => {
+    if (roundNumbers.length === 0) return;
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    const lastRound = roundNumbers[roundNumbers.length - 1] ?? null;
+    if (selectedRound === lastRound) {
+      setSelectedRound(roundNumbers[0] ?? null);
+    }
+    setIsPlaying(true);
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
@@ -99,16 +150,32 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
         <div className="relative min-h-[420px] p-3 lg:col-span-9">
           <MapBoardSvg
             mapSnapshot={replay.mapSnapshot}
-            mode="preview"
+            mode="replay"
+            readOnly={true}
+            units={boardState?.units ?? []}
+            cities={boardState?.cities ?? []}
+            dynamicRelicDrops={boardState?.dynamicRelicDrops ?? []}
             lastRoundResolution={activeResolution}
-            showLastRoundOverlay={activeResolution !== null}
+            showLastRoundOverlay={stage === "BEFORE" && activeResolution !== null}
           />
+          {!activeState && (
+            <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-lg border border-amber-500/40 bg-slate-950/85 px-3 py-1 text-[11px] text-amber-200">
+              Trận cũ chưa có ảnh chụp bàn cờ theo vòng — đang hiển thị mũi tên phân xử.
+            </div>
+          )}
           <ReplayBar
             roundNumbers={roundNumbers}
             selectedRound={selectedRound}
             resolution={activeResolution}
             isFullReplay={true}
-            onSelectRound={setSelectedRound}
+            stage={stage}
+            isPlaying={isPlaying}
+            onChangeStage={setStage}
+            onTogglePlay={handleTogglePlay}
+            onSelectRound={(n) => {
+              setIsPlaying(false);
+              setSelectedRound(n);
+            }}
             onClose={onBackToLobby}
           />
         </div>

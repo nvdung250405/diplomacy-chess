@@ -196,6 +196,18 @@ export interface RoundSummaryListResponse {
   readonly rounds: readonly RoundSummaryItem[];
 }
 
+export interface ReplayBoardState {
+  readonly units: readonly import("@diplomacy-chess/game-core").UnitState[];
+  readonly cities: readonly import("@diplomacy-chess/game-core").CityOwnershipState[];
+  readonly dynamicRelicDrops: readonly import("@diplomacy-chess/game-core").DynamicRelicDropPoint[];
+}
+
+export interface ReplayRoundState {
+  readonly roundNumber: number;
+  readonly startState: ReplayBoardState;
+  readonly endState: ReplayBoardState;
+}
+
 export interface FullMatchReplay {
   readonly matchId: string;
   readonly mapSeed: number;
@@ -206,6 +218,7 @@ export interface FullMatchReplay {
   readonly winnerWarlordIds: readonly WarlordId[];
   readonly revealedIdentities: readonly RevealedIdentity[];
   readonly rounds: readonly RoundResolution[];
+  readonly roundStates?: readonly ReplayRoundState[];
 }
 
 export interface UserMatchHistoryItem {

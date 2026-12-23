@@ -2,6 +2,8 @@ import type { RoundResolution } from "@diplomacy-chess/game-core";
 import { getRelicLabel } from "./helpers.js";
 import { buildReplaySummaryStats } from "./replay-helpers.js";
 
+export type ReplayStage = "BEFORE" | "AFTER";
+
 export interface ReplayBarProps {
   readonly roundNumbers: readonly number[];
   readonly selectedRound: number | null;
@@ -9,6 +11,10 @@ export interface ReplayBarProps {
   readonly isFullReplay: boolean;
   readonly loading?: boolean;
   readonly inline?: boolean;
+  readonly stage?: ReplayStage;
+  readonly isPlaying?: boolean;
+  readonly onChangeStage?: (stage: ReplayStage) => void;
+  readonly onTogglePlay?: () => void;
   readonly onSelectRound: (roundNumber: number) => void;
   readonly onClose: () => void;
 }
@@ -20,6 +26,10 @@ export function ReplayBar({
   isFullReplay,
   loading = false,
   inline = false,
+  stage = "BEFORE",
+  isPlaying = false,
+  onChangeStage,
+  onTogglePlay,
   onSelectRound,
   onClose,
 }: ReplayBarProps) {
@@ -85,6 +95,51 @@ export function ReplayBar({
           >
             →
           </button>
+
+          {onTogglePlay && roundNumbers.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={isPlaying}
+              onClick={onTogglePlay}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                isPlaying
+                  ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                  : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+              }`}
+              title={isPlaying ? "Tạm dừng tự động phát" : "Tự động chuyển vòng mỗi 1,6s"}
+            >
+              {isPlaying ? "⏸ Tạm dừng" : "▶ Phát"}
+            </button>
+          )}
+
+          {onChangeStage && (
+            <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+              <button
+                type="button"
+                aria-pressed={stage === "BEFORE"}
+                onClick={() => onChangeStage("BEFORE")}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                  stage === "BEFORE"
+                    ? "bg-amber-500 text-slate-950"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Trước
+              </button>
+              <button
+                type="button"
+                aria-pressed={stage === "AFTER"}
+                onClick={() => onChangeStage("AFTER")}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                  stage === "AFTER"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Sau
+              </button>
+            </div>
+          )}
         </div>
 
         <button

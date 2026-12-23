@@ -282,6 +282,19 @@ describe("Replay, Match History & Moderation integration", () => {
       winnerWarlordIds: string[];
       revealedIdentities: Array<{ username: string }>;
       rounds: RoundResolution[];
+      roundStates: Array<{
+        roundNumber: number;
+        startState: {
+          units: unknown[];
+          cities: unknown[];
+          dynamicRelicDrops: unknown[];
+        };
+        endState: {
+          units: unknown[];
+          cities: unknown[];
+          dynamicRelicDrops: unknown[];
+        };
+      }>;
     };
     expect(replay.matchId).toBe(matchId);
     expect(replay.mapSeed).toBe(101);
@@ -293,6 +306,14 @@ describe("Replay, Match History & Moderation integration", () => {
       "ReplayHost",
     ]);
     expect(replay.rounds).toHaveLength(1);
+    expect(replay.roundStates).toHaveLength(1);
+    expect(replay.roundStates[0]!.roundNumber).toBe(1);
+    expect(replay.roundStates[0]!.startState.units.length).toBeGreaterThan(0);
+    expect(replay.roundStates[0]!.startState.cities.length).toBeGreaterThan(0);
+    expect(Array.isArray(replay.roundStates[0]!.startState.dynamicRelicDrops)).toBe(true);
+    expect(replay.roundStates[0]!.endState.units.length).toBeGreaterThan(0);
+    expect(replay.roundStates[0]!.endState.cities.length).toBeGreaterThan(0);
+    expect(Array.isArray(replay.roundStates[0]!.endState.dynamicRelicDrops)).toBe(true);
 
     const hostHistoryRes = await app.inject({
       method: "GET",

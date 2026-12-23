@@ -2020,6 +2020,37 @@ components:
         username:
           type: string
 
+    ReplayBoardState:
+      type: object
+      additionalProperties: false
+      required: [units, cities, dynamicRelicDrops]
+      properties:
+        units:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnitState'
+        cities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CityOwnershipState'
+        dynamicRelicDrops:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicRelicDropPoint'
+
+    ReplayRoundState:
+      type: object
+      additionalProperties: false
+      required: [roundNumber, startState, endState]
+      properties:
+        roundNumber:
+          type: integer
+          minimum: 1
+        startState:
+          $ref: '#/components/schemas/ReplayBoardState'
+        endState:
+          $ref: '#/components/schemas/ReplayBoardState'
+
     FullMatchReplay:
       type: object
       additionalProperties: false
@@ -2060,6 +2091,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RoundResolution'
+        roundStates:
+          type: array
+          description: Ảnh chụp bàn cờ trước và sau phân xử của từng vòng để dựng lại bản đồ Replay.
+          items:
+            $ref: '#/components/schemas/ReplayRoundState'
 
     UserMatchHistoryItem:
       type: object
