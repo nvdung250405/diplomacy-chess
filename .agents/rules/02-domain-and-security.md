@@ -1,5 +1,6 @@
 ---
-trigger: model_decision
+trigger: glob
+globs: "packages/game-core/**/*.ts, apps/server/**/*.ts"
 description: Áp dụng khi thiết kế, triển khai hoặc review logic server, phân quyền hiển thị, chống giả mạo payload và phục hồi sau sự cố.
 ---
 

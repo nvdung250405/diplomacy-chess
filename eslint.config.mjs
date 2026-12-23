@@ -25,6 +25,10 @@ export default tseslint.config(
           varsIgnorePattern: "^_",
         },
       ],
+      "no-warning-comments": [
+        "error",
+        { terms: ["todo", "fixme", "hack", "xxx"], location: "start" },
+      ],
     },
   },
   // Cổng kiến trúc 1: packages/game-core phải 100% pure TS, không I/O hay DOM
