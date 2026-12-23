@@ -96,12 +96,16 @@ export function PublicChatOverlay({
 
   const safeMessages = messages ?? [];
 
-  // Focus input whenever expanded
+  // Focus input on desktop when expanded; skip auto-focus on mobile/touch to avoid forced keyboard & zoom
   useEffect(() => {
-    if (publicExpanded) {
-      inputRef.current?.focus();
-    }
-  }, [publicExpanded]);
+    if (!publicExpanded) return;
+    const isCoarsePointer =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    if (isMobile || isCoarsePointer) return;
+    inputRef.current?.focus();
+  }, [publicExpanded, isMobile]);
 
   // Auto-scroll to bottom when expanded and new messages arrive
   useEffect(() => {
@@ -315,7 +319,7 @@ export function PublicChatOverlay({
             onFocus={() => setFocusedTarget({ type: "PUBLIC" })}
             onChange={(e) => setDraftText({ type: "PUBLIC" }, e.target.value)}
             placeholder="Nhắn tin... (Shift+Click tỉnh để chèn)"
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80"
+            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-base text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80 sm:text-[11px]"
           />
           <button
             type="submit"
