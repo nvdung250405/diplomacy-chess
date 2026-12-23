@@ -122,6 +122,7 @@ export default function MatchWorkspace({
     setAction,
     setRelic,
     assignTarget,
+    defendIdleUnits,
     removeOrder,
     reorderDraftOrder,
     lockOrders,
@@ -151,6 +152,7 @@ export default function MatchWorkspace({
       setAction: s.setAction,
       setRelic: s.setRelic,
       assignTarget: s.assignTarget,
+      defendIdleUnits: s.defendIdleUnits,
       removeOrder: s.removeOrder,
       reorderDraftOrder: s.reorderDraftOrder,
       lockOrders: s.lockOrders,
@@ -848,6 +850,7 @@ export default function MatchWorkspace({
     setAction,
     setRelic,
     assignTarget,
+    defendIdleUnits,
     removeOrder,
     lockOrders,
     unlockOrders,
@@ -1282,6 +1285,9 @@ export default function MatchWorkspace({
               onSubmitBuild={submitBuildDisband}
               onToggleDisbandMode={handleToggleDisbandMode}
               onSelectNextUnorderedUnit={handleSelectNextUnorderedUnit}
+              onDefendIdleUnits={() => {
+                defendIdleUnits();
+              }}
             />
           </>
         )}

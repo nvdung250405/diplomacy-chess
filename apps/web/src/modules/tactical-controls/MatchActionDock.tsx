@@ -30,6 +30,7 @@ export interface MatchActionDockProps {
   readonly onSubmitBuild: () => void;
   readonly onToggleDisbandMode?: () => void;
   readonly onSelectNextUnorderedUnit?: () => void;
+  readonly onDefendIdleUnits?: () => void;
 }
 
 export function MatchActionDock({
@@ -51,6 +52,7 @@ export function MatchActionDock({
   onSubmitBuild,
   onToggleDisbandMode,
   onSelectNextUnorderedUnit,
+  onDefendIdleUnits,
 }: MatchActionDockProps) {
   const [pendingLockAction, setPendingLockAction] = useState<"lock" | "unlock" | null>(null);
   const lockTimeoutRef = useRef<number | null>(null);
@@ -185,6 +187,20 @@ export function MatchActionDock({
             </kbd>
           )}
         </button>
+
+        {!matchState.myOrdersLocked && draftOrderCount < myUnitCount && onDefendIdleUnits && (
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              onDefendIdleUnits();
+            }}
+            title="Gán nhanh lệnh Tự thủ (1 Thủ) cho toàn bộ quân chưa có lệnh"
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/60 bg-sky-950/55 px-2.5 py-1.5 font-semibold text-sky-200 transition hover:bg-sky-900/60"
+          >
+            <span>🛡 Tự thủ quân rảnh</span>
+          </button>
+        )}
 
         {requiredSpawnCount > 0 && (
           <span

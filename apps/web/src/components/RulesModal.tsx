@@ -43,13 +43,13 @@ export const RULES_TABS: readonly RulesTab[] = [
         icon: "1",
         title: "Pha 1 gộp (Lập lệnh + Sinh/Giải tán)",
         detail:
-          "Ra lệnh đồng thời cho mọi quân (mặc định Tự thủ) và chọn ô sinh hoặc quân giải tán ngay trong cùng một vòng. Hết giờ hoặc đủ khóa lệnh sẽ tự bù ô thiếu và phân xử.",
+          "Ra lệnh đồng thời cho mọi quân (không ra lệnh = 0 Công / 0 Thủ) và chọn ô sinh hoặc quân giải tán ngay trong cùng một vòng. Hết giờ hoặc đủ khóa lệnh sẽ tự bù ô thiếu và phân xử.",
       },
       {
         icon: "+",
         title: "Sinh quân giữ thành",
         detail:
-          "Quân mới sinh tại Thành trống hợp lệ sẽ đứng giữ thành (SELF_DEFEND) trong 1 vòng ngay lúc phân xử.",
+          "Quân mới sinh tại Thành trống hợp lệ tự nhận lệnh Tự thủ (1 Thủ) để đứng giữ thành 1 vòng ngay lúc phân xử.",
       },
       {
         icon: "★",
@@ -65,18 +65,26 @@ export const RULES_TABS: readonly RulesTab[] = [
     items: [
       {
         icon: "⚔",
-        title: "Công > Thủ mới thắng",
-        detail: "Bằng sức công/thủ sẽ bật lại (hòa trên cạnh hoặc trên ô).",
+        title: "Tách Công / Thủ theo lệnh",
+        detail:
+          "Quân không ra lệnh (IDLE) có 0 Công / 0 Thủ. Tiến công (+1 Công, 0 Thủ tại ô xuất phát — hở sườn nếu bị đánh úp). Phòng thủ (+1 Thủ, +2 với Ấn Cổ Loa, 0 Công).",
+      },
+      {
+        icon: "🛡",
+        title: "Công vs Thủ",
+        detail:
+          "Công > Thủ tiêu diệt quân đứng thủ và chiếm ô. Công ≤ Thủ bật về (không phản sát).",
       },
       {
         icon: "💥",
-        title: "Tranh chấp ô trống",
-        detail: "Hòa sức công sẽ bật về; một phe thắng lớn hơn sẽ tiêu diệt quân tiên phong (#1) của bên thua.",
+        title: "Công = Công & nhiều phe cùng đánh",
+        detail:
+          "Hòa Công (đối đầu cạnh, ô trống hoặc ô có quân) triệt tiêu quân tiên phong (#1) dạng Cận chiến/Đột kích của tất cả các phe đồng hạng (quân đứng thủ vẫn sống). Có phe Công lớn nhất thì triệt tiêu tiên phong các phe Công thua; Nỏ Thần đứng xa đổi Bảo vật không mất quân.",
       },
       {
         icon: "★",
         title: "Thủ đô (+1 thủ)",
-        detail: "Quân giữ Thủ đô được cộng sẵn +1 sức phòng thủ.",
+        detail: "Nội tại Thủ đô còn thuộc chủ gốc được cộng sẵn +1 sức phòng thủ.",
       },
       {
         icon: "⚡",

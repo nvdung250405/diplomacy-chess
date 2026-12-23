@@ -372,7 +372,21 @@ export function applyPreAdjudicationBuilds(
   for (const unit of spawnedUnits) blockedOrigins.add(unit.provinceId);
   for (const unit of disbandedUnits) blockedOrigins.add(unit.provinceId);
 
-  const filteredOrders = orders.filter((order) => !blockedOrigins.has(order.unitProvinceId));
+  // Under GDD v8.0 (IDLE = 0/0), explicitly assign SELF_DEFEND (1 DEF) to newly spawned units
+  // so they hold their city for 1 round immediately after spawning.
+  const spawnedDefendOrders: Order[] = spawnedUnits.map((unit) => ({
+    warlordId: unit.warlordId,
+    unitProvinceId: unit.provinceId,
+    actionType: "DEFEND",
+    targetProvinceId: unit.provinceId,
+    relic: null,
+    orderIndex: 0,
+  }));
+
+  const filteredOrders = [
+    ...orders.filter((order) => !blockedOrigins.has(order.unitProvinceId)),
+    ...spawnedDefendOrders,
+  ];
 
   return {
     stateAfterBuild,

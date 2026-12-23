@@ -24,7 +24,14 @@ interface NormalizedOrder {
   readonly rawOrder: Order;
   readonly effectiveOrder: Order;
   readonly isFallback: boolean;
-  readonly kind: "MELEE" | "RAID" | "CROSSBOW" | "SELF_DEFEND" | "SUPPORT" | "REINFORCE";
+  readonly kind:
+    | "MELEE"
+    | "RAID"
+    | "CROSSBOW"
+    | "SELF_DEFEND"
+    | "SUPPORT"
+    | "REINFORCE"
+    | "IDLE";
   readonly isTrain: boolean;
   readonly isOffensiveAttack: boolean;
   isCut: boolean;
@@ -95,13 +102,36 @@ function getUniqueLeader(strengths: ReadonlyMap<WarlordId, number>): {
   };
 }
 
+function getTopAttackers(strengths: ReadonlyMap<WarlordId, number>): {
+  maxAtk: number;
+  tiedTopWarlords: WarlordId[];
+  topWinner: WarlordId | null;
+} {
+  let maxAtk = 0;
+  let tiedTopWarlords: WarlordId[] = [];
+  for (const [wl, str] of strengths.entries()) {
+    if (str > maxAtk) {
+      maxAtk = str;
+      tiedTopWarlords = [wl];
+    } else if (str === maxAtk && str > 0) {
+      tiedTopWarlords.push(wl);
+    }
+  }
+  tiedTopWarlords.sort(compareAscii);
+  return {
+    maxAtk,
+    tiedTopWarlords,
+    topWinner: maxAtk > 0 && tiedTopWarlords.length === 1 ? (tiedTopWarlords[0] ?? null) : null,
+  };
+}
+
 /**
- * Deterministic 6-step Adjudicator strictly implementing GDD v7.6 section 5:
- * 1. Validate (+ relic bag quota enforcement)
+ * Deterministic 6-step Adjudicator strictly implementing GDD v8.0 section 5:
+ * 1. Validate (+ relic bag quota enforcement; missing orders become IDLE with 0 ATK / 0 DEF)
  * 2. Cut (1 pass, no exceptions)
  * 3. Preliminary strength
- * 4. Edge combat (1 pass, simultaneous, Option A)
- * 5. Global synchronous fixed-point loop (tiles + orderIndex + Domino + cycles)
+ * 4. Edge combat (1 pass, simultaneous, Option A; strA === strB mutually destroys both direct units)
+ * 5. Global synchronous fixed-point loop (tiles + orderIndex + Domino + cycles) + Công=Công / Công>Công vanguard elimination
  * 6. Single atomic state update + Relic postResolve + Elimination
  */
 export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
@@ -211,7 +241,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
         rawOrder: defaultSelfDefend,
         effectiveOrder: defaultSelfDefend,
         isFallback: false,
-        kind: "SELF_DEFEND",
+        kind: "IDLE",
         isTrain: false,
         isOffensiveAttack: false,
         isCut: false,
@@ -294,6 +324,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
   // STEP 4: EDGE COMBAT (1 PASS, SIMULTANEOUS, OPTION A)
   // =========================================================================
   const edgeBouncedOrigins = new Set<string>();
+  const edgeMutualDestroyedOrigins = new Set<string>();
   for (const normA of allNormOrders) {
     if (normA.kind !== "MELEE" || !normA.isOffensiveAttack) continue;
     const pA = normA.origin;
@@ -316,6 +347,8 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     if (strA === strB) {
       edgeBouncedOrigins.add(pA);
       edgeBouncedOrigins.add(pB);
+      edgeMutualDestroyedOrigins.add(pA);
+      edgeMutualDestroyedOrigins.add(pB);
     } else if (strA < strB) {
       edgeBouncedOrigins.add(pA);
     } else {
@@ -408,7 +441,10 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
           startNorm.kind === "SELF_DEFEND" ||
           startNorm.kind === "SUPPORT" ||
           startNorm.kind === "REINFORCE";
-        // Per GDD v7.6 section 4.3, a stationary Crossbow unit can still receive Support/Reinforce
+        // Per GDD v8.0 section 4.3:
+        // - IDLE / ATTACK (bounced/flanked): 0 self-defense, NO supports
+        // - CROSSBOW: 0 self-defense, may still receive valid Support/Reinforce
+        // - SELF_DEFEND / SUPPORT / REINFORCE: 1 self-defense (+ CO_LOA_SEAL) + valid supports
         const canReceiveSupport = hasDefendPosture || startNorm.kind === "CROSSBOW";
         const validSupports = canReceiveSupport ? (nonCutSupportsByTarget.get(pid) ?? []) : [];
 
@@ -418,6 +454,7 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
           cityState,
           defenderWarlordId: startNorm.warlordId,
           defenderOrder: startNorm.effectiveOrder,
+          isSelfDefending: hasDefendPosture,
           hasActiveDefendPosture: canReceiveSupport,
           isDefenderCut: startNorm.isCut,
           validSupports,
@@ -525,41 +562,66 @@ export function resolveOrders(input: ResolveOrdersInput): ResolveOrdersOutput {
     finalSelectedMoving.delete(origin);
   }
 
-  // Overwhelm on empty tiles: when a tile is empty at resolution time (either
-  // started empty or its starting unit successfully left) and a single warlord
-  // uniquely wins the tile, destroy the vanguard unit (smallest orderIndex,
-  // tie-broken by compareAscii(origin)) of every losing faction that mounted a
-  // valid moving attack (MELEE or RAID, not edge-bounced) against that tile.
+  // Apply mutual edge combat destruction (GDD v8.0 Step 4: strA === strB)
+  for (const origin of edgeMutualDestroyedOrigins) {
+    finalSelectedMoving.delete(origin);
+    finalDestroyedOrigins.add(origin);
+  }
+
+  // GDD v8.0 Step 5g: On every province (empty or occupied) attacked by >= 2 valid factions:
+  // - If tied for highest attack strength (tiedTopWarlords.length >= 2, maxAtk > 0):
+  //   destroy the vanguard moving unit (MELEE/RAID, smallest orderIndex) of every tied faction.
+  // - If there is a unique strongest attacker (topWinner !== null):
+  //   destroy the vanguard moving unit (MELEE/RAID, smallest orderIndex) of every losing attacking faction.
+  // Ranged MAGIC_CROSSBOW units are never mutually/counter destroyed.
+  const destroyVanguardForFactionOnTile = (pid: string, warlordId: WarlordId): void => {
+    const candidates = allNormOrders.filter(
+      (norm) =>
+        norm.warlordId === warlordId &&
+        norm.effectiveOrder.targetProvinceId === pid &&
+        (norm.kind === "MELEE" || norm.kind === "RAID") &&
+        norm.isOffensiveAttack &&
+        !norm.bouncedEdge,
+    );
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => {
+      if (a.effectiveOrder.orderIndex !== b.effectiveOrder.orderIndex) {
+        return a.effectiveOrder.orderIndex - b.effectiveOrder.orderIndex;
+      }
+      return compareAscii(a.origin, b.origin);
+    });
+    const vanguard = candidates[0];
+    if (vanguard) {
+      finalSelectedMoving.delete(vanguard.origin);
+      finalDestroyedOrigins.add(vanguard.origin);
+    }
+  };
+
   for (const pid of allProvinceIds) {
-    const startOwner = startUnitOwner.get(pid);
-    const isEmptyAtResolution = startOwner === undefined || finalSelectedMoving.has(pid);
-    if (!isEmptyAtResolution) continue;
+    const atkMap = offensiveStrByTarget.get(pid);
+    if (!atkMap || atkMap.size < 2) continue;
 
-    const winner = finalTileWinner.get(pid) ?? null;
-    if (winner === null) continue;
-
-    const losingAttackersByWarlord = new Map<WarlordId, NormalizedOrder[]>();
-    for (const norm of allNormOrders) {
-      if (norm.warlordId === winner) continue;
-      if (norm.effectiveOrder.targetProvinceId !== pid) continue;
-      if ((norm.kind !== "MELEE" && norm.kind !== "RAID") || !norm.isOffensiveAttack) continue;
-      if (norm.bouncedEdge) continue;
-
-      const list = losingAttackersByWarlord.get(norm.warlordId) ?? [];
-      list.push(norm);
-      losingAttackersByWarlord.set(norm.warlordId, list);
+    // Case 32 guard: if an empty original capital is defended by its returning owner
+    // (finalTileWinner === ownerOfCap), the returning owner is defending, NOT losing an attack contest.
+    const province = graph.provinceById.get(pid);
+    const cityState = startCityMap.get(pid);
+    const isEmptyAtStart = startUnitOwner.get(pid) === undefined;
+    const ownerOfCap =
+      province?.sc === "capital" && province.homeFaction !== null ? province.homeFaction : null;
+    const capActive = isEmptyAtStart && isCapitalIntrinsicActive(state, province, cityState, ownerOfCap);
+    if (capActive && ownerOfCap !== null && finalTileWinner.get(pid) === ownerOfCap) {
+      continue;
     }
 
-    for (const list of losingAttackersByWarlord.values()) {
-      list.sort((a, b) => {
-        if (a.effectiveOrder.orderIndex !== b.effectiveOrder.orderIndex) {
-          return a.effectiveOrder.orderIndex - b.effectiveOrder.orderIndex;
-        }
-        return compareAscii(a.origin, b.origin);
-      });
-      const vanguard = list[0];
-      if (vanguard) {
-        finalDestroyedOrigins.add(vanguard.origin);
+    const { maxAtk, tiedTopWarlords, topWinner } = getTopAttackers(atkMap);
+    if (tiedTopWarlords.length >= 2 && maxAtk > 0) {
+      for (const wl of tiedTopWarlords) {
+        destroyVanguardForFactionOnTile(pid, wl);
+      }
+    } else if (topWinner !== null) {
+      for (const loserWl of atkMap.keys()) {
+        if (loserWl === topWinner) continue;
+        destroyVanguardForFactionOnTile(pid, loserWl);
       }
     }
   }
