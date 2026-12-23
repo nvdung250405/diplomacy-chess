@@ -334,7 +334,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(unitAt(nextState, "b1")).toBe(A);
   });
 
-  it("Case 09: Edge combat bounce at original Capital defends with strength 2 at tile step", () => {
+  it("Case 09: Edge combat bounce at original Capital defends with strength 1 at tile step (v8.0)", () => {
     const state = makeState({
       provinces: [
         makeProv("a1"),
@@ -1535,7 +1535,7 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     expect(unitAt(nextState, "b2")).toBe(B);
   });
 
-  it("Overwhelm empty tile: 2 vs 2 tie destroys no one and bounces all units", () => {
+  it("v8.0: 2 vs 2 tie on empty tile destroys vanguard (#1) of each faction while #2 survive", () => {
     const state = makeState({
       provinces: [
         makeProv("a1"),
@@ -1718,5 +1718,34 @@ describe("GDD v7.6 Section 5.1 — 40 mandatory Adjudicator test cases", () => {
     ]);
     expect(unitAt(nextState, "a2")).toBe(A);
     expect(unitAt(nextState, "b2")).toBe(B);
+  });
+
+  it("v8.0 (Option 1): 1 MAGIC_CROSSBOW vs 1 MELEE on empty tile destroys MELEE, consumes relic, crossbow survives, tile stays empty", () => {
+    const state = makeState({
+      provinces: [makeProv("a1"), makeProv("b1"), makeProv("empty")],
+      edges: [landEdge("a1", "empty"), landEdge("b1", "empty")],
+      units: [
+        { provinceId: "a1", warlordId: A },
+        { provinceId: "b1", warlordId: B },
+      ],
+      relicBags: { [A]: ["MAGIC_CROSSBOW"] },
+    });
+    const { nextState, resolution } = resolveOrders({
+      state,
+      orders: [
+        order(A, "a1", "ATTACK", "empty", "MAGIC_CROSSBOW", 0),
+        order(B, "b1", "ATTACK", "empty", null, 0),
+      ],
+      hooks: FullRelicPlugin,
+      rng: mulberry32(84),
+    });
+    expect(unitAt(nextState, "empty")).toBeUndefined();
+    expect(outcomeOf(resolution, "b1")?.status).toBe("DESTROYED");
+    expect(outcomeOf(resolution, "a1")?.status).toBe("SUCCEEDED");
+    expect(outcomeOf(resolution, "a1")?.movedTo).toBeNull();
+    expect(resolution.destroyedUnits).toEqual([{ provinceId: "b1", warlordId: B }]);
+    expect(unitAt(nextState, "a1")).toBe(A);
+    expect(unitAt(nextState, "b1")).toBeUndefined();
+    expect(nextState.relicBags[A]).toEqual([]);
   });
 });

@@ -79,7 +79,7 @@ export const RULES_TABS: readonly RulesTab[] = [
         icon: "💥",
         title: "Công = Công & nhiều phe cùng đánh",
         detail:
-          "Hòa Công (đối đầu cạnh, ô trống hoặc ô có quân) triệt tiêu quân tiên phong (#1) dạng Cận chiến/Đột kích của tất cả các phe đồng hạng (quân đứng thủ vẫn sống). Có phe Công lớn nhất thì triệt tiêu tiên phong các phe Công thua; Nỏ Thần bắn xa không bị triệt tiêu ngược.",
+          "Hòa Công (đối đầu cạnh, ô trống hoặc ô có quân) triệt tiêu quân tiên phong (#1) dạng Cận chiến/Đột kích của tất cả các phe đồng hạng (quân đứng thủ vẫn sống). Có phe Công lớn nhất thì triệt tiêu tiên phong các phe Công thua; Nỏ Thần đứng xa đổi Bảo vật không mất quân.",
       },
       {
         icon: "★",
