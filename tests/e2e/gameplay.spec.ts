@@ -89,13 +89,13 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     const tacticalRail = pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" });
     const draftOrdersRail = pageA.getByRole("complementary", { name: "Danh sách lệnh nháp" });
     await expect(tacticalRail).toBeVisible();
-    await expect(draftOrdersRail).toBeVisible();
-    await pageA.keyboard.press("o");
-    await expect(tacticalRail).toBeHidden();
+    // DraftOrdersRail stays hidden when there are no overlapping ATTACK orders
     await expect(draftOrdersRail).toBeHidden();
     await pageA.keyboard.press("o");
+    await expect(tacticalRail).toBeHidden();
+    await pageA.keyboard.press("o");
     await expect(tacticalRail).toBeVisible();
-    await expect(draftOrdersRail).toBeVisible();
+    await expect(draftOrdersRail).toBeHidden();
 
     // 5. Public TFT chat + Shift+Click province mention
     await pageA.getByRole("button", { name: "Enter" }).click();

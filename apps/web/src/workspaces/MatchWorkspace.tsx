@@ -37,6 +37,7 @@ import {
   useMatchStore,
 } from "../modules/lobby-network/index.js";
 import {
+  DEFAULT_KEYBINDS,
   DraftOrdersRail,
   MatchActionDock,
   MatchFinishedModal,
@@ -44,12 +45,19 @@ import {
   ReplayBar,
   ReportModal,
   ScoreboardRail,
+  formatKeyCodeLabel,
   getRelicAvailability,
-  getRelicLabel,
   getReplayRoundNumbers,
+  loadKeybinds,
+  loadShowKeybindBadges,
   pickNextUnitByTab,
+  rebindAction,
   resolveShortcutCode,
+  saveKeybinds,
+  saveShowKeybindBadges,
   sortTargetsClockwise,
+  type KeybindAction,
+  type KeybindMap,
   type ProvinceCoord,
   type ReportModalTarget,
 } from "../modules/tactical-controls/index.js";
@@ -63,14 +71,16 @@ export interface MatchWorkspaceProps {
 }
 
 const PAN_STEP_PX = 80;
-const RELIC_BY_CODE: Readonly<Record<string, RelicType>> = {
-  Digit3: "IRON_HORSE",
-  Digit4: "MAGIC_CROSSBOW",
-  Digit5: "CO_LOA_SEAL",
-  "3": "IRON_HORSE",
-  "4": "MAGIC_CROSSBOW",
-  "5": "CO_LOA_SEAL",
-};
+const UNIT_RELIC_BUTTONS: readonly {
+  readonly relic: RelicType;
+  readonly action: KeybindAction;
+  readonly icon: string;
+  readonly label: string;
+}[] = [
+  { relic: "IRON_HORSE", action: "RELIC_IRON_HORSE", icon: "🐎", label: "Ngựa Sắt" },
+  { relic: "MAGIC_CROSSBOW", action: "RELIC_MAGIC_CROSSBOW", icon: "🏹", label: "Nỏ Thần" },
+  { relic: "CO_LOA_SEAL", action: "RELIC_CO_LOA_SEAL", icon: "🛡", label: "Ấn Cổ Loa" },
+];
 
 function isEditableTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -169,6 +179,9 @@ export default function MatchWorkspace({
   const [showProvinceLabels, setShowProvinceLabels] = useState(() =>
     loadShowProvinceLabels(true),
   );
+  const [keybinds, setKeybinds] = useState<KeybindMap>(() => loadKeybinds());
+  const [showKeybindBadges, setShowKeybindBadges] = useState(() => loadShowKeybindBadges(true));
+  const [phase2FxResolution, setPhase2FxResolution] = useState<RoundResolution | null>(null);
   const [keyboardTargetProvinceId, setKeyboardTargetProvinceId] = useState<string | null>(null);
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayRounds, setReplayRounds] = useState<number[]>([]);
@@ -183,6 +196,9 @@ export default function MatchWorkspace({
   const replayAbortRef = useRef<AbortController | null>(null);
   const replaySeqRef = useRef(0);
   const lastResyncAtRef = useRef(0);
+  const lastSeenMatchIdRef = useRef<string | null>(null);
+  const lastSeenResolutionRoundRef = useRef<number | null>(null);
+  const phase2FxTimerRef = useRef<number | null>(null);
 
   // Sync chat channels from authoritative matchState
   useEffect(() => {
@@ -214,12 +230,48 @@ export default function MatchWorkspace({
     document.title = `Trận đấu • Vòng ${currentRound} — Đại Việt Cổ Đồ`;
   }, [currentRound]);
 
-  // Abort any in-flight replay fetch on unmount
+  // Abort any in-flight replay fetch and clear FX timer on unmount
   useEffect(() => {
     return () => {
       replayAbortRef.current?.abort();
+      if (phase2FxTimerRef.current !== null) {
+        window.clearTimeout(phase2FxTimerRef.current);
+      }
     };
   }, []);
+
+  // Trigger transient Phase 2 resolution FX when round advances live (never on F5/initial mount)
+  useEffect(() => {
+    if (!matchState) return;
+    if (lastSeenMatchIdRef.current !== matchState.matchId) {
+      lastSeenMatchIdRef.current = matchState.matchId;
+      lastSeenResolutionRoundRef.current = matchState.lastRoundResolution?.roundNumber ?? 0;
+      setPhase2FxResolution(null);
+      if (phase2FxTimerRef.current !== null) {
+        window.clearTimeout(phase2FxTimerRef.current);
+        phase2FxTimerRef.current = null;
+      }
+      return;
+    }
+
+    const incoming = matchState.lastRoundResolution;
+    const incomingRound = incoming?.roundNumber ?? 0;
+    if (lastSeenResolutionRoundRef.current === null) {
+      lastSeenResolutionRoundRef.current = incomingRound;
+      return;
+    }
+    if (incoming && incomingRound > lastSeenResolutionRoundRef.current) {
+      lastSeenResolutionRoundRef.current = incomingRound;
+      setPhase2FxResolution(incoming);
+      if (phase2FxTimerRef.current !== null) {
+        window.clearTimeout(phase2FxTimerRef.current);
+      }
+      phase2FxTimerRef.current = window.setTimeout(() => {
+        setPhase2FxResolution(null);
+        phase2FxTimerRef.current = null;
+      }, 1150);
+    }
+  }, [matchState?.matchId, matchState?.lastRoundResolution]);
 
   // Reset keyboard target highlight whenever selection/action/relic/phase changes
   useEffect(() => {
@@ -366,6 +418,28 @@ export default function MatchWorkspace({
       saveShowProvinceLabels(next);
       return next;
     });
+  }, []);
+
+  const handleToggleKeybindBadges = useCallback((): void => {
+    setShowKeybindBadges((prev) => {
+      const next = !prev;
+      saveShowKeybindBadges(next);
+      return next;
+    });
+  }, []);
+
+  const handleRebindKey = useCallback((action: KeybindAction, newCode: string): void => {
+    setKeybinds((prev) => {
+      const next = rebindAction(prev, action, newCode);
+      saveKeybinds(next);
+      return next;
+    });
+  }, []);
+
+  const handleResetKeybinds = useCallback((): void => {
+    const next: KeybindMap = { ...DEFAULT_KEYBINDS };
+    setKeybinds(next);
+    saveKeybinds(next);
   }, []);
 
   const handleSelectNextUnorderedUnit = useCallback((): void => {
@@ -551,7 +625,8 @@ export default function MatchWorkspace({
       }
 
       // HUD toggles
-      if (noMods && (code === "KeyO" || code.toLowerCase() === "o")) {
+      const boundValues = new Set(Object.values(keybinds));
+      if (noMods && code === keybinds.TOGGLE_HUD) {
         ev.preventDefault();
         setDrawerOpen((prev) => !prev);
         return;
@@ -645,9 +720,10 @@ export default function MatchWorkspace({
         return;
       }
 
-      // Space: Lock / Unlock in Phase 1
+      // Lock / Unlock in Phase 1 (customizable, default Space)
       if (
-        (ev.key === " " || code === "Space") &&
+        noMods &&
+        (code === keybinds.LOCK_ORDERS || (keybinds.LOCK_ORDERS === "Space" && ev.key === " ")) &&
         matchState.viewerRole === "PLAYER" &&
         matchState.currentPhase === "PHASE_1_ACTION" &&
         matchState.matchStatus === "ACTIVE"
@@ -698,18 +774,22 @@ export default function MatchWorkspace({
       // Unit command shortcuts when a unit is selected in Phase 1
       if (!selectedUnitCanCommand || !selectedUnitProvinceId) return;
 
-      if (code === "Digit1" || code === "1" || code === "KeyQ" || code.toLowerCase() === "q") {
+      const isAttackKey =
+        code === keybinds.ATTACK || (!boundValues.has("KeyQ") && code === "KeyQ");
+      if (isAttackKey) {
         ev.preventDefault();
         setAction("ATTACK");
         return;
       }
-      if (code === "Digit2" || code === "2" || code === "KeyE" || code.toLowerCase() === "e") {
+      const isDefendKey =
+        code === keybinds.DEFEND || (!boundValues.has("KeyE") && code === "KeyE");
+      if (isDefendKey) {
         ev.preventDefault();
         setAction("DEFEND");
         return;
       }
-      const mappedRelic = RELIC_BY_CODE[code];
-      if (mappedRelic) {
+      const matchedRelicBtn = UNIT_RELIC_BUTTONS.find((btn) => keybinds[btn.action] === code);
+      if (matchedRelicBtn) {
         ev.preventDefault();
         const avail = getRelicAvailability(
           matchState.myRelicBag,
@@ -718,9 +798,9 @@ export default function MatchWorkspace({
           matchState.config.relicMode,
           selectedUnitProvinceId,
         );
-        const opt = avail.find((o) => o.relic === mappedRelic);
+        const opt = avail.find((o) => o.relic === matchedRelicBtn.relic);
         if (opt && !opt.disabled) {
-          setRelic(selectedRelic === mappedRelic ? null : mappedRelic);
+          setRelic(selectedRelic === matchedRelicBtn.relic ? null : matchedRelicBtn.relic);
         }
         return;
       }
@@ -775,6 +855,7 @@ export default function MatchWorkspace({
     handleToggleProvinceLabels,
     closeReplay,
     toggleReplay,
+    keybinds,
   ]);
 
   const hostUserId = currentRoom?.hostUserId ?? resolvedHostUserId;
@@ -967,100 +1048,149 @@ export default function MatchWorkspace({
       ? Math.max(198, tftChatPosition.y + (publicChatExpanded ? 262 : 134))
       : 64;
 
-  const renderFloatingUnitPill =
-    selectedUnitCanCommand && selectedUnitProvinceId
-      ? () => {
-          const hasDraftOrder = draftOrders.some(
-            (o) => o.unitProvinceId === selectedUnitProvinceId,
-          );
-          const validRelicOptions = getRelicAvailability(
-            matchState.myRelicBag,
-            draftOrders,
-            selectedAction,
-            matchState.config.relicMode,
-            selectedUnitProvinceId,
-          ).filter((opt) => opt.ownedCount > 0 && !opt.disabled);
+  const renderUnitCommandStrip = (): React.JSX.Element | null => {
+    if (!selectedUnitCanCommand || !selectedUnitProvinceId || replayOpen) return null;
+    const hasDraftOrder = draftOrders.some((o) => o.unitProvinceId === selectedUnitProvinceId);
+    const availability = getRelicAvailability(
+      matchState.myRelicBag,
+      draftOrders,
+      selectedAction,
+      matchState.config.relicMode,
+      selectedUnitProvinceId,
+    );
+    const availByRelic = new Map(availability.map((opt) => [opt.relic, opt]));
 
-          return (
-            <div
-              role="toolbar"
-              aria-label={`Lệnh nhanh cho ${provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}`}
-              className="flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/70 bg-slate-950/92 px-2 py-1 text-[11px] shadow-2xl backdrop-blur-md"
+    return (
+      <div
+        role="toolbar"
+        aria-label={`Điều khiển quân ${provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}`}
+        className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-amber-500/65 bg-slate-950/92 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-md"
+      >
+        <span className="mr-0.5 max-w-[120px] truncate font-semibold text-amber-200">
+          {provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
+        </span>
+
+        <button
+          type="button"
+          aria-pressed={selectedAction === "ATTACK"}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            setAction("ATTACK");
+          }}
+          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+            selectedAction === "ATTACK"
+              ? "border-rose-400 bg-rose-600 text-white"
+              : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+          }`}
+        >
+          <span>⚔ Công</span>
+          {showKeybindBadges && (
+            <kbd
+              aria-hidden="true"
+              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
             >
-              <button
-                type="button"
-                aria-pressed={selectedAction === "ATTACK"}
-                onClick={() => setAction("ATTACK")}
-                className={`rounded-full px-2 py-0.5 font-semibold transition ${
-                  selectedAction === "ATTACK"
-                    ? "bg-rose-600 text-white"
-                    : "text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                ⚔ Công
-              </button>
-              <button
-                type="button"
-                aria-pressed={selectedAction === "DEFEND"}
-                onClick={() => setAction("DEFEND")}
-                className={`rounded-full px-2 py-0.5 font-semibold transition ${
-                  selectedAction === "DEFEND"
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                🛡 Thủ
-              </button>
+              {formatKeyCodeLabel(keybinds.ATTACK)}
+            </kbd>
+          )}
+        </button>
 
-              {validRelicOptions.map((opt) => {
-                const active = selectedRelic === opt.relic;
-                return (
-                  <button
-                    key={opt.relic}
-                    type="button"
-                    aria-pressed={active}
-                    title={`Còn ${opt.remainingCount}/${opt.ownedCount}`}
-                    onClick={() => setRelic(active ? null : opt.relic)}
-                    className={`rounded-full border px-2 py-0.5 font-semibold transition ${
-                      active
-                        ? "border-amber-300 bg-amber-500 text-slate-950"
-                        : "border-amber-600/60 bg-slate-800 text-amber-200 hover:bg-slate-700"
-                    }`}
-                  >
-                    {getRelicLabel(opt.relic)}
-                    {opt.ownedCount > 1 ? ` (${opt.remainingCount})` : ""}
-                  </button>
-                );
-              })}
+        <button
+          type="button"
+          aria-pressed={selectedAction === "DEFEND"}
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            setAction("DEFEND");
+          }}
+          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+            selectedAction === "DEFEND"
+              ? "border-sky-400 bg-sky-600 text-white"
+              : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+          }`}
+        >
+          <span>🛡 Thủ</span>
+          {showKeybindBadges && (
+            <kbd
+              aria-hidden="true"
+              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
+            >
+              {formatKeyCodeLabel(keybinds.DEFEND)}
+            </kbd>
+          )}
+        </button>
 
-              {hasDraftOrder && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeOrder(selectedUnitProvinceId);
-                    selectUnit(null);
-                  }}
-                  aria-label="Xóa lệnh nháp"
-                  title="Xóa lệnh nháp (Del)"
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-rose-300 hover:bg-rose-950"
+        <div className="h-5 w-px bg-slate-700/80" />
+
+        {UNIT_RELIC_BUTTONS.map((btn) => {
+          const opt = availByRelic.get(btn.relic);
+          const disabled = !opt || opt.disabled;
+          const active = selectedRelic === btn.relic && !disabled;
+          return (
+            <button
+              key={btn.relic}
+              type="button"
+              disabled={disabled}
+              aria-pressed={active}
+              title={opt?.reason ?? btn.label}
+              onClick={(ev) => {
+                ev.currentTarget.blur();
+                if (!disabled) {
+                  setRelic(active ? null : btn.relic);
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+                active
+                  ? "border-amber-300 bg-amber-500 text-slate-950"
+                  : disabled
+                    ? "cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-400 opacity-35 grayscale"
+                    : "border-amber-500/60 bg-slate-800 text-amber-200 hover:bg-slate-700"
+              }`}
+            >
+              <span>
+                {btn.icon} {btn.label}
+              </span>
+              {showKeybindBadges && (
+                <kbd
+                  aria-hidden="true"
+                  className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
                 >
-                  🗑
-                </button>
+                  {formatKeyCodeLabel(keybinds[btn.action])}
+                </kbd>
               )}
-
-              <button
-                type="button"
-                onClick={() => selectUnit(null)}
-                aria-label="Hủy chọn quân"
-                title="Hủy chọn quân (Esc)"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
+            </button>
           );
-        }
-      : undefined;
+        })}
+
+        {hasDraftOrder && (
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              removeOrder(selectedUnitProvinceId);
+              selectUnit(null);
+            }}
+            aria-label="Xóa lệnh nháp"
+            title="Xóa lệnh nháp (Del)"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-800/60 text-rose-300 hover:bg-rose-950"
+          >
+            🗑
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.currentTarget.blur();
+            selectUnit(null);
+          }}
+          aria-label="Hủy chọn quân"
+          title="Hủy chọn quân (Esc)"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          ✕
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#2d515d] text-slate-100">
@@ -1079,6 +1209,7 @@ export default function MatchWorkspace({
           draftOrders={draftOrders}
           lastRoundResolution={displayedResolution}
           showLastRoundOverlay={displayedShowOverlay}
+          phase2FxResolution={phase2FxResolution}
           showProvinceLabels={showProvinceLabels}
           selectedUnitProvinceId={selectedUnitProvinceId}
           selectedAction={selectedAction}
@@ -1092,7 +1223,6 @@ export default function MatchWorkspace({
           onProvinceShiftClick={handleProvinceShiftClick}
           onProvinceRightClick={handleProvinceRightClick}
           onProvinceDoubleClick={handleProvinceDoubleClick}
-          renderSelectedUnitPill={renderFloatingUnitPill}
         />
       </div>
 
@@ -1114,8 +1244,8 @@ export default function MatchWorkspace({
       <TftUrgentBorder matchState={matchState} clockOffsetMs={clockOffsetMs} />
       <TftPhaseBanner matchState={matchState} />
 
-      {/* Bottom-Center Dock (always keeps MatchActionDock visible unless ReplayBar is open) */}
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 -translate-x-1/2">
+      {/* Bottom-Center Dock (unit command bar right above MatchActionDock) */}
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 flex -translate-x-1/2 flex-col items-center gap-2">
         {replayOpen ? (
           <ReplayBar
             inline={true}
@@ -1128,31 +1258,36 @@ export default function MatchWorkspace({
             onClose={closeReplay}
           />
         ) : (
-          <MatchActionDock
-            matchState={matchState}
-            coreState={coreState}
-            buildSelection={buildSelection}
-            buildSubmitted={
-              matchState.currentPhase === "PHASE_2_BUILD_DISBAND" &&
-              buildSubmittedRound === matchState.currentRound
-            }
-            draftOrderCount={draftOrders.length}
-            myUnitCount={myUnitProvinceIds.length}
-            isHost={isHost}
-            disbandMode={disbandMode}
-            pendingBuildDelta={pendingBuildDelta}
-            validSpawnProvinceIds={validSpawnProvinceIds}
-            onLockOrders={lockOrders}
-            onUnlockOrders={unlockOrders}
-            onForceAdvance={forceAdvance}
-            onSubmitBuild={submitBuildDisband}
-            onToggleDisbandMode={handleToggleDisbandMode}
-            onSelectNextUnorderedUnit={handleSelectNextUnorderedUnit}
-          />
+          <>
+            {renderUnitCommandStrip()}
+            <MatchActionDock
+              matchState={matchState}
+              coreState={coreState}
+              buildSelection={buildSelection}
+              buildSubmitted={
+                matchState.currentPhase === "PHASE_2_BUILD_DISBAND" &&
+                buildSubmittedRound === matchState.currentRound
+              }
+              draftOrderCount={draftOrders.length}
+              myUnitCount={myUnitProvinceIds.length}
+              isHost={isHost}
+              disbandMode={disbandMode}
+              pendingBuildDelta={pendingBuildDelta}
+              validSpawnProvinceIds={validSpawnProvinceIds}
+              showKeybindBadges={showKeybindBadges}
+              keybinds={keybinds}
+              onLockOrders={lockOrders}
+              onUnlockOrders={unlockOrders}
+              onForceAdvance={forceAdvance}
+              onSubmitBuild={submitBuildDisband}
+              onToggleDisbandMode={handleToggleDisbandMode}
+              onSelectNextUnorderedUnit={handleSelectNextUnorderedUnit}
+            />
+          </>
         )}
       </div>
 
-      {/* Left Floating Draft Orders Rail (below Public Chat) */}
+      {/* Left Floating Priority Rail (only visible when >= 2 friendly ATTACK orders share a target) */}
       <DraftOrdersRail
         isOpen={drawerOpen}
         mapSnapshot={mapSnapshot}
@@ -1188,10 +1323,15 @@ export default function MatchWorkspace({
         matchState={matchState}
         showProvinceLabels={showProvinceLabels}
         showLastRoundOverlay={showLastRoundOverlay}
+        showKeybindBadges={showKeybindBadges}
+        keybinds={keybinds}
         onChangeTab={setSettingsTab}
         onChangeHelpSubTab={setHelpSubTab}
         onToggleProvinceLabels={handleToggleProvinceLabels}
         onToggleLastRoundOverlay={setShowLastRoundOverlay}
+        onToggleKeybindBadges={handleToggleKeybindBadges}
+        onRebindKey={handleRebindKey}
+        onResetKeybinds={handleResetKeybinds}
         onOpenReplayBar={() => {
           void openInMatchReplay();
         }}
