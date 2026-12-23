@@ -174,3 +174,12 @@
   transform-origin: center;
   animation: dv-city-flash 800ms ease-out both;
 }
+
+/* Prevent iOS Safari auto-zoom on form focus for all touch devices (including iPad >= 640px). */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

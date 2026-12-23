@@ -232,12 +232,15 @@ test("mobile viewport (390x844): no horizontal overflow, touch select unit, assi
     expect(lockBox).not.toBeNull();
     expect(lockBox!.height).toBeGreaterThanOrEqual(44);
 
-    // Mobile Public Chat pill is compact and expands within viewport width
+    // Mobile Public Chat pill is compact, expands within viewport width, avoids auto-focus, and keeps font >= 16px
     const chatPill = pageA.getByText("💬 Chat");
     await expect(chatPill).toBeVisible();
     await chatPill.tap();
     const publicInput = pageA.getByPlaceholder(/Nhắn tin\.\.\./);
     await expect(publicInput).toBeVisible();
+    await expect(publicInput).not.toBeFocused();
+    const fontSizePx = await publicInput.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    expect(fontSizePx).toBeGreaterThanOrEqual(16);
     const inputBox = await publicInput.boundingBox();
     expect(inputBox).not.toBeNull();
     expect(inputBox!.x).toBeGreaterThanOrEqual(0);
