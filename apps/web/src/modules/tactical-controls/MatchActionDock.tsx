@@ -108,7 +108,7 @@ export function MatchActionDock({
     const requiredDisbandCount = delta < 0 ? Math.abs(delta) : 0;
 
     return (
-      <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-amber-700/50 bg-slate-950/88 px-3 py-2 text-xs shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-700/50 bg-slate-950/88 px-3 py-2 text-xs shadow-2xl backdrop-blur-md">
         {matchState.myOrdersLocked ? (
           <button
             type="button"
@@ -118,7 +118,7 @@ export function MatchActionDock({
               ev.currentTarget.blur();
               triggerLockAction("unlock");
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/80 bg-emerald-950/90 px-4 py-1.5 font-bold text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/80 bg-emerald-950/90 px-4 py-1.5 font-bold text-emerald-200 transition hover:bg-emerald-900/90 disabled:opacity-60 max-sm:min-h-11"
           >
             <span>
               {pendingLockAction === "unlock"
@@ -128,7 +128,7 @@ export function MatchActionDock({
             {showKeybindBadges && (
               <kbd
                 aria-hidden="true"
-                className="rounded border border-emerald-500/50 bg-emerald-900/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-100"
+                className="rounded border border-emerald-500/50 bg-emerald-900/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-100 max-sm:hidden [@media(pointer:coarse)]:hidden"
               >
                 {formatKeyCodeLabel(keybinds.LOCK_ORDERS)}
               </kbd>
@@ -143,7 +143,7 @@ export function MatchActionDock({
               ev.currentTarget.blur();
               triggerLockAction("lock");
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-1.5 font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-60 max-sm:min-h-11"
           >
             <span>
               {pendingLockAction === "lock"
@@ -153,7 +153,7 @@ export function MatchActionDock({
             {showKeybindBadges && (
               <kbd
                 aria-hidden="true"
-                className="rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-950"
+                className="rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-950 max-sm:hidden [@media(pointer:coarse)]:hidden"
               >
                 {formatKeyCodeLabel(keybinds.LOCK_ORDERS)}
               </kbd>
@@ -169,7 +169,7 @@ export function MatchActionDock({
             onSelectNextUnorderedUnit?.();
           }}
           title="Chọn quân chưa có lệnh kế tiếp (Tab)"
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 max-sm:min-h-11 ${
             allUnitsOrdered
               ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/50"
               : "border-amber-500/60 bg-amber-950/45 text-amber-200 hover:bg-amber-900/50"
@@ -181,7 +181,7 @@ export function MatchActionDock({
           {showKeybindBadges && (
             <kbd
               aria-hidden="true"
-              className="rounded border border-current/35 bg-slate-950/40 px-1 py-0.5 font-mono text-[9px] font-semibold opacity-90"
+              className="rounded border border-current/35 bg-slate-950/40 px-1 py-0.5 font-mono text-[9px] font-semibold opacity-90 max-sm:hidden [@media(pointer:coarse)]:hidden"
             >
               Tab
             </kbd>
@@ -196,7 +196,7 @@ export function MatchActionDock({
               onDefendIdleUnits();
             }}
             title="Gán nhanh lệnh Tự thủ (1 Thủ) cho toàn bộ quân chưa có lệnh"
-            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/60 bg-sky-950/55 px-2.5 py-1.5 font-semibold text-sky-200 transition hover:bg-sky-900/60"
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/60 bg-sky-950/55 px-2.5 py-1.5 font-semibold text-sky-200 transition hover:bg-sky-900/60 max-sm:min-h-11"
           >
             <span>🛡 Tự thủ quân rảnh</span>
           </button>
@@ -218,7 +218,7 @@ export function MatchActionDock({
             aria-pressed={disbandMode}
             onClick={onToggleDisbandMode}
             title="Bật để click chọn quân cần giải tán trước khi phân xử"
-            className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 ${
+            className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition disabled:opacity-60 max-sm:min-h-11 ${
               disbandMode
                 ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400/70"
                 : "border-rose-500/60 bg-rose-950/50 text-rose-200 hover:bg-rose-900/50"
@@ -235,16 +235,16 @@ export function MatchActionDock({
               ev.currentTarget.blur();
               onForceAdvance();
             }}
-            className="rounded-xl border border-sky-500/50 bg-sky-950/50 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-900/60"
+            className="rounded-xl border border-sky-500/50 bg-sky-950/50 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-900/60 max-sm:min-h-11"
           >
             Ép qua vòng
           </button>
         )}
 
-        <div className="h-5 w-px bg-slate-700/80" />
+        <div className="hidden h-5 w-px bg-slate-700/80 sm:block" />
 
         <div
-          className="flex items-center gap-1.5 text-[11px] text-amber-200"
+          className="hidden items-center gap-1.5 text-[11px] text-amber-200 sm:flex"
           title="Túi Bảo vật của bạn"
         >
           <span className="font-mono text-slate-400">
@@ -301,7 +301,7 @@ export function MatchActionDock({
     }
 
     return (
-      <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-600/60 bg-slate-950/90 px-4 py-2 text-xs shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-3 rounded-2xl border border-emerald-600/60 bg-slate-950/90 px-4 py-2 text-xs shadow-2xl backdrop-blur-md">
         <span className="text-slate-200">
           {delta > 0 ? "Chọn Thành thị trống" : "Chọn quân giải tán"}:{" "}
           <strong className="font-mono text-emerald-300">
@@ -315,7 +315,7 @@ export function MatchActionDock({
             ev.currentTarget.blur();
             onSubmitBuild();
           }}
-          className="rounded-xl bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+          className="rounded-xl bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40 max-sm:min-h-11"
         >
           Xác nhận {delta > 0 ? "sinh quân" : "giải tán"}
         </button>

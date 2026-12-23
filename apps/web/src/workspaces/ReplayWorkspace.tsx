@@ -76,7 +76,7 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-sm text-amber-200">
         Đang tải Full Replay...
       </div>
     );
@@ -84,7 +84,7 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
 
   if (error || !replay) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center text-slate-200">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center text-slate-200">
         <div className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-5 py-3 text-sm text-rose-200">
           {error ?? "Không tìm thấy Replay."}
         </div>
@@ -126,7 +126,7 @@ export default function ReplayWorkspace({ matchId, onBackToLobby }: ReplayWorksp
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
+    <div className="flex min-h-dvh flex-col bg-slate-950 text-slate-100 lg:h-dvh lg:overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-900/40 bg-slate-900/95 px-4 py-2.5 text-xs">
         <div className="flex items-center gap-3">
           <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 uppercase">

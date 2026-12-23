@@ -866,7 +866,7 @@ export default function MatchWorkspace({
 
   if (loading || !mapSnapshot || !matchState || !coreState) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-amber-200">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-sm text-amber-200">
         Đang tải bản đồ và đồng bộ trạng thái trận đấu...
       </div>
     );
@@ -1067,9 +1067,9 @@ export default function MatchWorkspace({
       <div
         role="toolbar"
         aria-label={`Điều khiển quân ${provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}`}
-        className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-amber-500/65 bg-slate-950/92 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-md"
+        className="pointer-events-auto flex max-w-full flex-nowrap items-center justify-start gap-1.5 overflow-x-auto rounded-2xl border border-amber-500/65 bg-slate-950/92 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-md sm:flex-wrap sm:justify-center sm:overflow-visible"
       >
-        <span className="mr-0.5 max-w-[120px] truncate font-semibold text-amber-200">
+        <span className="mr-0.5 max-w-[120px] shrink-0 truncate font-semibold text-amber-200">
           {provinceNameById.get(selectedUnitProvinceId) ?? selectedUnitProvinceId}
         </span>
 
@@ -1080,7 +1080,7 @@ export default function MatchWorkspace({
             ev.currentTarget.blur();
             setAction("ATTACK");
           }}
-          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition max-sm:min-h-11 max-sm:px-3 ${
             selectedAction === "ATTACK"
               ? "border-rose-400 bg-rose-600 text-white"
               : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
@@ -1090,7 +1090,7 @@ export default function MatchWorkspace({
           {showKeybindBadges && (
             <kbd
               aria-hidden="true"
-              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
+              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px] max-sm:hidden [@media(pointer:coarse)]:hidden"
             >
               {formatKeyCodeLabel(keybinds.ATTACK)}
             </kbd>
@@ -1104,7 +1104,7 @@ export default function MatchWorkspace({
             ev.currentTarget.blur();
             setAction("DEFEND");
           }}
-          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition max-sm:min-h-11 max-sm:px-3 ${
             selectedAction === "DEFEND"
               ? "border-sky-400 bg-sky-600 text-white"
               : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
@@ -1114,14 +1114,14 @@ export default function MatchWorkspace({
           {showKeybindBadges && (
             <kbd
               aria-hidden="true"
-              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
+              className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px] max-sm:hidden [@media(pointer:coarse)]:hidden"
             >
               {formatKeyCodeLabel(keybinds.DEFEND)}
             </kbd>
           )}
         </button>
 
-        <div className="h-5 w-px bg-slate-700/80" />
+        <div className="h-5 w-px shrink-0 bg-slate-700/80" />
 
         {UNIT_RELIC_BUTTONS.map((btn) => {
           const opt = availByRelic.get(btn.relic);
@@ -1140,7 +1140,7 @@ export default function MatchWorkspace({
                   setRelic(active ? null : btn.relic);
                 }
               }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition max-sm:min-h-11 max-sm:px-3 ${
                 active
                   ? "border-amber-300 bg-amber-500 text-slate-950"
                   : disabled
@@ -1154,7 +1154,7 @@ export default function MatchWorkspace({
               {showKeybindBadges && (
                 <kbd
                   aria-hidden="true"
-                  className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px]"
+                  className="rounded border border-current/30 bg-slate-950/40 px-1 py-0.2 font-mono text-[9px] max-sm:hidden [@media(pointer:coarse)]:hidden"
                 >
                   {formatKeyCodeLabel(keybinds[btn.action])}
                 </kbd>
@@ -1173,7 +1173,7 @@ export default function MatchWorkspace({
             }}
             aria-label="Xóa lệnh nháp"
             title="Xóa lệnh nháp (Del)"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-800/60 text-rose-300 hover:bg-rose-950"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-rose-800/60 text-rose-300 hover:bg-rose-950 max-sm:h-11 max-sm:w-11"
           >
             🗑
           </button>
@@ -1187,7 +1187,7 @@ export default function MatchWorkspace({
           }}
           aria-label="Hủy chọn quân"
           title="Hủy chọn quân (Esc)"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white max-sm:h-11 max-sm:w-11"
         >
           ✕
         </button>
@@ -1196,7 +1196,7 @@ export default function MatchWorkspace({
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#2d515d] text-slate-100">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#2d515d] text-slate-100">
       {/* Full-viewport interactive map */}
       <div className="absolute inset-0">
         <MapBoardSvg
@@ -1248,7 +1248,7 @@ export default function MatchWorkspace({
       <TftPhaseBanner matchState={matchState} />
 
       {/* Bottom-Center Dock (unit command bar right above MatchActionDock) */}
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-25 flex -translate-x-1/2 flex-col items-center gap-2">
+      <div className="pointer-events-none fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-25 flex w-[calc(100vw-1rem)] max-w-fit -translate-x-1/2 flex-col items-center gap-2">
         {replayOpen ? (
           <ReplayBar
             inline={true}

@@ -1,5 +1,11 @@
 import { WARLORD_MAP, type PlayerScopedMatchState, type WarlordId } from "@diplomacy-chess/game-core";
-import { useEffect, useRef, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
 import { draftKeyForTarget, useChatStore } from "./chat-store.js";
 import { TFT_CHAT_MIN_Y, clampOverlayPosition } from "./helpers.js";
@@ -63,12 +69,26 @@ export function PublicChatOverlay({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 639px)").matches
+      : false,
+  );
   const dragStateRef = useRef<{
     startX: number;
     startY: number;
     originX: number;
     originY: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(max-width: 639px)");
+    const onChange = (ev: MediaQueryListEvent): void => setIsMobile(ev.matches);
+    setIsMobile(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
 
   const canAccessPublic =
     matchState.config.publicChatEnabled &&
@@ -121,6 +141,7 @@ export function PublicChatOverlay({
   if (!canAccessPublic || !publicChannel) return null;
 
   const handleDragStart = (ev: ReactPointerEvent<HTMLDivElement>): void => {
+    if (isMobile) return;
     if ((ev.target as HTMLElement).closest("button")) return;
     ev.currentTarget.setPointerCapture(ev.pointerId);
     dragStateRef.current = {
@@ -161,48 +182,73 @@ export function PublicChatOverlay({
     sendMessageForTarget({ type: "PUBLIC" });
   };
 
-  const visibleMessages = publicExpanded ? safeMessages.slice(-40) : safeMessages.slice(-4);
+  const visibleMessages = publicExpanded
+    ? safeMessages.slice(-40)
+    : isMobile
+      ? []
+      : safeMessages.slice(-4);
 
   return (
     <div
-      className="fixed z-30 flex flex-col select-none"
-      style={{
-        left: `${tftPosition.x}px`,
-        top: `${tftPosition.y}px`,
-        width: `${BOX_WIDTH}px`,
-        pointerEvents: "none",
-      }}
+      className={`fixed z-30 flex flex-col select-none ${
+        isMobile
+          ? publicExpanded
+            ? "top-14 left-3 w-[calc(100vw-1.5rem)] max-w-[340px]"
+            : "top-14 left-3 w-auto"
+          : ""
+      }`}
+      style={
+        isMobile
+          ? { pointerEvents: "none" }
+          : {
+              left: `${tftPosition.x}px`,
+              top: `${tftPosition.y}px`,
+              width: `${BOX_WIDTH}px`,
+              pointerEvents: "none",
+            }
+      }
     >
-      {/* Draggable header bar */}
+      {/* Draggable header bar (compact pill when collapsed on mobile) */}
       <div
         onPointerDown={handleDragStart}
         onPointerMove={handleDragMove}
         onPointerUp={handleDragEnd}
-        className={`pointer-events-auto flex cursor-move items-center justify-between gap-2 rounded-t-xl border px-2.5 py-1.5 text-[11px] backdrop-blur-md transition ${
+        className={`pointer-events-auto flex items-center justify-between gap-2 border px-2.5 py-1.5 text-[11px] backdrop-blur-md transition ${
+          isMobile ? "cursor-pointer" : "cursor-move"
+        } ${
           publicExpanded
-            ? "border-amber-500/60 bg-slate-950/90 text-amber-100"
-            : "rounded-b-xl border-slate-700/70 bg-slate-950/55 text-slate-200 hover:bg-slate-950/80"
+            ? "rounded-t-xl border-amber-500/60 bg-slate-950/90 text-amber-100"
+            : isMobile
+              ? "min-h-10 rounded-full border-amber-700/50 bg-slate-950/85 text-amber-100 shadow-lg"
+              : "rounded-t-xl rounded-b-xl border-slate-700/70 bg-slate-950/55 text-slate-200 hover:bg-slate-950/80"
         }`}
+        onClick={
+          isMobile && !publicExpanded
+            ? () => setPublicExpanded(true)
+            : undefined
+        }
       >
         <div className="flex items-center gap-1.5 font-semibold">
-          <span>Chat Tổng</span>
+          <span>{isMobile && !publicExpanded ? "💬 Chat" : "Chat Tổng"}</span>
           {!publicExpanded && unread > 0 && (
             <span className="rounded-full bg-rose-500 px-1.5 py-0.2 text-[9px] font-bold text-white">
               {unread > 99 ? "99+" : unread}
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={(ev) => {
-            ev.currentTarget.blur();
-            setPublicExpanded(!publicExpanded);
-          }}
-          className="rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-slate-800"
-          title={publicExpanded ? "Thu gọn (Esc)" : "Mở chat (Enter)"}
-        >
-          {publicExpanded ? "Thu gọn" : "Enter"}
-        </button>
+        {(!isMobile || publicExpanded) && (
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.currentTarget.blur();
+              setPublicExpanded(!publicExpanded);
+            }}
+            className="rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-slate-800"
+            title={publicExpanded ? "Thu gọn (Esc)" : "Mở chat (Enter)"}
+          >
+            {publicExpanded ? "Thu gọn" : "Enter"}
+          </button>
+        )}
       </div>
 
       {/* Messages area: pointer-events none when collapsed so map clicks pass through */}

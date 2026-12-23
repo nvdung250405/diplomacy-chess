@@ -87,23 +87,27 @@ export function MatchHeaderBar({
         : "#f59e0b";
 
   return (
-    <header className="absolute top-0 inset-x-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-amber-900/40 bg-slate-950/85 px-3 text-xs backdrop-blur-md">
+    <header className="absolute top-0 inset-x-0 z-30 flex h-12 items-center justify-between gap-1.5 border-b border-amber-900/40 bg-slate-950/85 px-2.5 text-xs backdrop-blur-md sm:gap-2 sm:px-3">
       {/* Left: Back, Room, Round, Phase, Connection */}
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={(ev) => {
             ev.currentTarget.blur();
             onBackToLobby();
           }}
-          className="shrink-0 rounded-lg border border-slate-700/80 px-2.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+          className="shrink-0 whitespace-nowrap rounded-lg border border-slate-700/80 px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white max-sm:min-h-9 sm:px-2.5"
         >
           ← Sảnh
         </button>
         <div className="flex min-w-0 items-center gap-1.5 truncate">
-          <span className="font-mono text-amber-300">Phòng {matchState.roomCode}</span>
-          <span className="text-slate-400">•</span>
-          <span className="font-bold text-slate-100">Vòng {matchState.currentRound}</span>
+          <span className="hidden font-mono text-amber-300 sm:inline">
+            Phòng {matchState.roomCode}
+          </span>
+          <span className="hidden text-slate-400 sm:inline">•</span>
+          <span className="shrink-0 whitespace-nowrap font-bold text-slate-100">
+            Vòng {matchState.currentRound}
+          </span>
           <span className="hidden text-slate-400 sm:inline">•</span>
           <span className="hidden truncate text-amber-200 sm:inline">
             {getPhaseLabel(matchState.currentPhase, matchState.matchStatus)}
@@ -191,7 +195,7 @@ export function MatchHeaderBar({
               onToggleSettings();
             }}
             title="Cài đặt, Chú giải, Replay & Luật chơi (M)"
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
+            className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-semibold transition max-sm:min-h-9 max-sm:min-w-9 max-sm:justify-center sm:px-2.5 ${
               settingsOpen
                 ? "border-amber-400 bg-amber-500/20 text-amber-200"
                 : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"
@@ -212,7 +216,7 @@ export function MatchHeaderBar({
               onToggleDrawer();
             }}
             title="Ẩn/hiện bảng chiến thuật (O)"
-            className={`flex h-7 w-7 items-center justify-center rounded-lg border font-mono text-[11px] font-bold transition ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-[11px] font-bold transition max-sm:min-h-9 max-sm:min-w-9 ${
               drawerOpen
                 ? "border-amber-400 bg-amber-500/20 text-amber-200"
                 : "border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800"

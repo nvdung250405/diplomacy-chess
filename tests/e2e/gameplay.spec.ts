@@ -185,3 +185,101 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await ctxB.close();
   }
 });
+
+test("mobile viewport (390x844): no horizontal overflow, touch select unit, assign order, lock orders, and chat fits viewport", async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const ctxB = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  const pageB = await ctxB.newPage();
+
+  try {
+    await Promise.all([
+      enterAsGuest(pageA, "E2E_MobileA"),
+      enterAsGuest(pageB, "E2E_MobileB"),
+    ]);
+
+    await pageA.getByRole("button", { name: /BLITZ/ }).tap();
+    await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
+    const roomCode = (
+      await pageA.locator("header").locator("span.font-mono").first().innerText()
+    ).trim();
+
+    await pageB.getByPlaceholder(/Nhập mã phòng/).fill(roomCode);
+    await pageB.getByRole("button", { name: "Vào phòng" }).click();
+    await expect(pageA.getByText("Thành viên (2/")).toBeVisible();
+    await pageA.getByRole("button", { name: /Bắt đầu trận/ }).tap();
+
+    const lockBtn = pageA.getByRole("button", { name: "Khóa lệnh vòng 1" });
+    await expect(lockBtn).toBeVisible();
+    await expect(pageB.getByRole("button", { name: "Khóa lệnh vòng 1" })).toBeVisible();
+
+    const hasNoOverflow = async (): Promise<boolean> =>
+      pageA.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await hasNoOverflow()).toBe(true);
+
+    // Compact mobile reset-view button visible, desktop zoom controls hidden
+    await expect(pageA.getByRole("button", { name: "Vừa khung bản đồ" })).toBeVisible();
+    await expect(pageA.getByRole("button", { name: "Phóng to bản đồ" })).toBeHidden();
+
+    // Lock button meets >= 44px touch target on mobile
+    const lockBox = await lockBtn.boundingBox();
+    expect(lockBox).not.toBeNull();
+    expect(lockBox!.height).toBeGreaterThanOrEqual(44);
+
+    // Mobile Public Chat pill is compact and expands within viewport width
+    const chatPill = pageA.getByText("💬 Chat");
+    await expect(chatPill).toBeVisible();
+    await chatPill.tap();
+    const publicInput = pageA.getByPlaceholder(/Nhắn tin\.\.\./);
+    await expect(publicInput).toBeVisible();
+    const inputBox = await publicInput.boundingBox();
+    expect(inputBox).not.toBeNull();
+    expect(inputBox!.x).toBeGreaterThanOrEqual(0);
+    expect(inputBox!.x + inputBox!.width).toBeLessThanOrEqual(390);
+    await pageA.getByRole("button", { name: "Thu gọn" }).tap();
+    await expect(publicInput).toBeHidden();
+
+    // Tap "Lệnh: 0/3" to select first friendly unit, verify command toolbar & >=44px button height
+    await pageA.getByRole("button", { name: /Lệnh: 0\// }).tap();
+    const toolbar = pageA.getByRole("toolbar");
+    await expect(toolbar).toBeVisible();
+    expect(await hasNoOverflow()).toBe(true);
+
+    const defendBtn = toolbar.getByRole("button", { name: /🛡 Thủ/ });
+    const defendBox = await defendBtn.boundingBox();
+    expect(defendBox).not.toBeNull();
+    expect(defendBox!.height).toBeGreaterThanOrEqual(44);
+    await defendBtn.tap();
+
+    // Self-defend by tapping the selected unit's province on the SVG map
+    const selectedName = (await toolbar.locator("span").first().innerText()).trim();
+    const selectedProvinceId = await pageA
+      .locator("#layer-labels text")
+      .filter({ hasText: selectedName })
+      .first()
+      .getAttribute("data-province-id");
+    expect(selectedProvinceId).toBeTruthy();
+
+    await pageA
+      .locator(`#layer-provinces > g[data-province-id="${selectedProvinceId}"] path`)
+      .first()
+      .tap({ force: true });
+    await expect(pageA.getByRole("button", { name: /Lệnh: 1\// })).toBeVisible();
+
+    // Lock orders on mobile and confirm 2-state toggle
+    await lockBtn.tap();
+    const unlockBtn = pageA.getByRole("button", { name: /Mở khóa lệnh/ });
+    await expect(unlockBtn).toBeVisible();
+    await expect(unlockBtn).toHaveAttribute("aria-pressed", "true");
+    expect(await hasNoOverflow()).toBe(true);
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});
