@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 1 | **Áp đảo ô trống (`adjudicator.ts`):** Khi một ô trống tại thời điểm phân xử (trống đầu vòng hoặc quân đứng sẵn rời đi thành công) và có **duy nhất 1 phe thắng**, **quân tiên phong** (`orderIndex` nhỏ nhất, đồng hạng theo `compareAscii(origin)`) của mỗi phe thua có lệnh tấn công di chuyển hợp lệ (`MELEE`/`RAID`, không bị Dội cạnh) bị `DESTROYED`. Hòa sức công (`1v1`, `2v2`, `1v1v1`), quân hỗ trợ phía sau và `MAGIC_CROSSBOW` đứng xa không bị tiêu diệt. | Thưởng cho thắng lợi áp đảo trên ô trống và giảm kéo dài bế tắc. |
 | 2 | **Gộp Sinh/Giải tán vào Pha 1 (`applyPreAdjudicationBuilds`):** Người chơi chọn ô sinh/giải tán ngay trong `PHASE_1_ACTION` song song với đặt lệnh. Ngay trước khi phân xử vòng, hệ thống tự bù phần thiếu bằng thuật toán tự động, xóa lệnh của quân bị giải tán và xóa lệnh của quân mới sinh (đứng giữ thành `SELF_DEFEND` 1 vòng). Vòng chưa kết thúc chuyển thẳng sang Vòng `N+1` `PHASE_1_ACTION`; `PHASE_2_BUILD_DISBAND` chỉ giữ để tương thích ngược trận cũ. | Rút gọn nhịp ván kiểu TFT, giảm chờ pha phụ không cần thiết. |
-| 3 | **Chế độ quân số (`armyMode`):** Thêm `ELITE_CAP` (`eliteUnitCap: 3 \| 4 \| 5`, mặc định `4`) bên cạnh `CLASSIC_CITY_LINKED` (mặc định). Ở `ELITE_CAP`, mỗi vòng chỉ hồi sinh/chiêu mộ tối đa `1` quân tại Thành trống hợp lệ, không bắt giải tán khi mất Thành; số Thành thị vẫn là mốc chiến thắng. | Tạo chế độ trận đấu tinh gọn, dễ lật kèo hơn. |
+| 3 | **Chế độ quân số (`armyMode`):** Thêm `ELITE_CAP` (`eliteUnitCap: 3 \| 4 \| 5`, mặc định `4` cho các preset chính `STANDARD`, `BLITZ`, `GRAND_12`) bên cạnh `CLASSIC_CITY_LINKED` (mặc định của preset `CLASSIC` và dữ liệu trận cũ). Ở `ELITE_CAP`, mỗi vòng chỉ hồi sinh/chiêu mộ tối đa `1` quân tại Thành trống hợp lệ, không bắt giải tán khi mất Thành; số Thành thị vẫn là mốc chiến thắng. | Tạo chế độ trận đấu tinh gọn, dễ lật kèo hơn. |
 
 | # | Thay đổi | Lý do |
 | --- | --- | --- |
@@ -87,8 +87,8 @@ Sông Hồng, sông Đà, sông Lô, sông Đáy, sông Cầu... tạo điểm n
 
 - **Sức chứa 1 ô:** luôn tối đa 1 đạo quân.
 - **Trần quân cả nước (Pop Cap):**
-  - `CLASSIC_CITY_LINKED` *(mặc định)* = đúng số Thành thị đang kiểm soát (chiếm thêm 1 Thành được sinh thêm 1 quân; mất Thành còn ít hơn số quân thì phải giải tán).
-  - `ELITE_CAP` *(Tinh binh)* = giới hạn cố định `eliteUnitCap` (`3 / 4 / 5` quân, mặc định `4`). Mỗi vòng hồi sinh/chiêu mộ tối đa **`1` quân** nếu đang thiếu quân và có Thành trống hợp lệ; **không bao giờ bắt giải tán** khi mất Thành. Số Thành thị vẫn là điều kiện thắng.
+  - `ELITE_CAP` *(Tinh binh — mặc định cho `STANDARD`, `BLITZ`, `GRAND_12`)* = giới hạn cố định `eliteUnitCap` (`3 / 4 / 5` quân, mặc định `4`). Mỗi vòng hồi sinh/chiêu mộ tối đa **`1` quân** nếu đang thiếu quân và có Thành trống hợp lệ; **không bao giờ bắt giải tán** khi mất Thành. Số Thành thị vẫn là điều kiện thắng.
+  - `CLASSIC_CITY_LINKED` *(mặc định cho `CLASSIC`)* = đúng số Thành thị đang kiểm soát (chiếm thêm 1 Thành được sinh thêm 1 quân; mất Thành còn ít hơn số quân thì phải giải tán).
 - **Bị loại:** mất toàn bộ Thành thị thì bị loại ngay; toàn bộ quân còn lại bị xóa khỏi bản đồ.
 
 ---
@@ -363,15 +363,15 @@ Toàn bộ tùy chọn gói trong một object `MatchConfig`, lưu cùng trạng
 | --- | --- | --- |
 | **1. Bản đồ & Phòng** | Cỡ bản đồ; Slot trống; Ẩn danh; Chống AFK; Khán giả bị loại chat | `Nhỏ (5)` / `Vừa (7)` / `Đầy đủ (12)`; `Thành thị vô chủ` *(mặc định)* / `Bot AI` *(sau)*; `Ẩn tên thật` / `Hiện tên bạn bè`; `Bật (2 vòng → loại mẫu số; 4 vòng → tự đầu hàng; tự động tắt khi Pha 1 là Tự do)` / `Tắt`; `Tắt` / `Bật` |
 | **2. Thời gian & Thắng thua** | Pha 1; Pha 2; Giới hạn số vòng; Điều kiện thắng; Chống bế tắc & Vote Draw | `90s` / `3p` / `5p` / `10p` / `15p` / `Tự do`; `20s` / `30s` / `45s` / `60s`; `Không giới hạn` *(mặc định)* / `20` / `30` / `40` vòng; `Quá bán (50%+1)` *(mặc định)* / `60%` / `Tùy chỉnh (4 đến tổng Thành thị)` / `Diệt sạch`; `Bật (8 vòng không đổi chủ → hạ Vote Draw 2/3; 12 vòng → tự động Hòa)` *(mặc định)* / `Tắt` |
-| **3. Luật lõi & Bảo vật** | Chế độ quân số (`armyMode`); Vị trí sinh quân; Hệ thống Bảo vật; Nhịp rơi động; Trần điểm rơi cùng lúc; Túi đồ (sức chứa • hiển thị); Nội tại Thủ đô `+1`; Hiện sẵn loại Bảo vật ở Thành thị | `CLASSIC_CITY_LINKED` *(Theo số Thành, mặc định)* / `ELITE_CAP` *(Tinh binh, `eliteUnitCap: 3 / 4 / 5`, mặc định `4`)*; `Chỉ 3 Thành thị quê nhà` *(mặc định)* / `Mọi Thành thị trống`; `Đầy đủ` / `Chỉ Thành thị` / `Tắt (Cổ điển)`; `Mỗi 2 vòng` *(mặc định)* / `Mỗi vòng` / `Tắt`; `1 / 2 / 3` *(mặc định 3)*; `1 / 2 / 3 món` *(mặc định 2)* • `Ẩn` / `Công khai`; `Bật` / `Tắt`; `Tắt` *(mặc định)* / `Bật` |
+| **3. Luật lõi & Bảo vật** | Chế độ quân số (`armyMode`); Vị trí sinh quân; Hệ thống Bảo vật; Nhịp rơi động; Trần điểm rơi cùng lúc; Túi đồ (sức chứa • hiển thị); Nội tại Thủ đô `+1`; Hiện sẵn loại Bảo vật ở Thành thị | `ELITE_CAP` *(Tinh binh, `eliteUnitCap: 3 / 4 / 5`, mặc định `4` ở `STANDARD`/`BLITZ`/`GRAND_12`)* / `CLASSIC_CITY_LINKED` *(Theo số Thành, mặc định ở `CLASSIC`)*; `Chỉ 3 Thành thị quê nhà` *(mặc định)* / `Mọi Thành thị trống`; `Đầy đủ` / `Chỉ Thành thị` / `Tắt (Cổ điển)`; `Mỗi 2 vòng` *(mặc định)* / `Mỗi vòng` / `Tắt`; `1 / 2 / 3` *(mặc định 3)*; `1 / 2 / 3 món` *(mặc định 2)* • `Ẩn` / `Công khai`; `Bật` / `Tắt`; `Tắt` *(mặc định)* / `Bật` |
 | **4. Ngoại giao** | Chat Kín; Chat Tổng | `Bật (nhóm 2–3)` / `Chỉ 1-1` / `Tắt`; `Bật` / `Tắt` *(chế độ Câm: nhìn cờ đoán ý)* |
 
 ### Bốn Preset chọn nhanh
 
-- **Chuẩn Cờ Ngoại Giao (mặc định):** Bản đồ Vừa (7) • Pha 1 `3p` / Pha 2 `30s` • Sinh quân tại 3 Thành thị quê nhà • Bảo vật Đầy đủ (rơi mỗi 2 vòng) • Ẩn danh • Thắng quá bán (`17`).
-- **Đánh nhanh:** Bản đồ Nhỏ (5) • Pha 1 `90s` / Pha 2 `20s` • Sinh quân tại mọi Thành thị trống • Bảo vật Đầy đủ • Thắng quá bán (`13`).
-- **Đại chiến 12 Sứ Quân:** Bản đồ Đầy đủ (12) • Pha 1 `5p–10p` / Pha 2 `45s–60s` • Sinh quân tại 3 Thành thị quê nhà • Rơi đồ **mỗi vòng** • Thắng quá bán (`27`).
-- **Cổ điển (Thuần cờ):** Tắt Bảo vật • Tắt Thủ đô `+1` • Sinh quân tại 3 Thành thị quê nhà • Giữ nguyên 2 hành động lõi **Tiến công – Phòng thủ** (tầm 1 cạnh `land`).
+- **Chuẩn Cờ Ngoại Giao (mặc định):** Bản đồ Vừa (7) • Pha 1 `3p` / Pha 2 `30s` • Tinh binh (tối đa 4 quân) • Sinh quân tại 3 Thành thị quê nhà • Bảo vật Đầy đủ (rơi mỗi 2 vòng) • Ẩn danh • Thắng quá bán (`17`).
+- **Đánh nhanh:** Bản đồ Nhỏ (5) • Pha 1 `90s` / Pha 2 `20s` • Tinh binh (tối đa 4 quân) • Sinh quân tại mọi Thành thị trống • Bảo vật Đầy đủ • Thắng quá bán (`13`).
+- **Đại chiến 12 Sứ Quân:** Bản đồ Đầy đủ (12) • Pha 1 `5p–10p` / Pha 2 `45s–60s` • Tinh binh (tối đa 4 quân) • Sinh quân tại 3 Thành thị quê nhà • Rơi đồ **mỗi vòng** • Thắng quá bán (`27`).
+- **Cổ điển (Thuần cờ):** Quân số theo số Thành • Tắt Bảo vật • Tắt Thủ đô `+1` • Sinh quân tại 3 Thành thị quê nhà • Giữ nguyên 2 hành động lõi **Tiến công – Phòng thủ** (tầm 1 cạnh `land`).
 
 ---
 

@@ -124,7 +124,7 @@ const BASE_STANDARD_CONFIG: MatchConfig = {
   customWinThreshold: null,
   antiStalemateEnabled: true,
   spawnMode: "HOME_CITIES_ONLY",
-  armyMode: "CLASSIC_CITY_LINKED",
+  armyMode: "ELITE_CAP",
   eliteUnitCap: 4,
   relicMode: "FULL",
   dynamicRelicCadence: "EVERY_2_ROUNDS",
@@ -142,14 +142,14 @@ export const PRESET_DEFINITIONS: Readonly<Record<PresetId, PresetDefinition>> = 
     id: "STANDARD",
     name: "Chuẩn Cờ Ngoại Giao",
     description:
-      "Bản đồ Vừa (7) • Pha 1 3p / Pha 2 30s • Sinh quân tại 3 Thành thị quê nhà • Bảo vật Đầy đủ (rơi mỗi 2 vòng) • Ẩn danh • Thắng quá bán (17).",
+      "Bản đồ Vừa (7) • Pha 1 3p / Pha 2 30s • Tinh binh (tối đa 4 quân) • Sinh quân tại 3 Thành thị quê nhà • Bảo vật Đầy đủ (rơi mỗi 2 vòng) • Ẩn danh • Thắng quá bán (17).",
     config: BASE_STANDARD_CONFIG,
   },
   BLITZ: {
     id: "BLITZ",
     name: "Đánh nhanh",
     description:
-      "Bản đồ Nhỏ (5) • Pha 1 90s / Pha 2 20s • Sinh quân tại mọi Thành thị trống • Bảo vật Đầy đủ • Thắng quá bán (13).",
+      "Bản đồ Nhỏ (5) • Pha 1 90s / Pha 2 20s • Tinh binh (tối đa 4 quân) • Sinh quân tại mọi Thành thị trống • Bảo vật Đầy đủ • Thắng quá bán (13).",
     config: {
       ...BASE_STANDARD_CONFIG,
       mapSize: 5,
@@ -162,7 +162,7 @@ export const PRESET_DEFINITIONS: Readonly<Record<PresetId, PresetDefinition>> = 
     id: "GRAND_12",
     name: "Đại chiến 12 Sứ Quân",
     description:
-      "Bản đồ Đầy đủ (12) • Pha 1 5p / Pha 2 45s • Sinh quân tại 3 Thành thị quê nhà • Rơi đồ mỗi vòng • Thắng quá bán (27).",
+      "Bản đồ Đầy đủ (12) • Pha 1 5p / Pha 2 45s • Tinh binh (tối đa 4 quân) • Sinh quân tại 3 Thành thị quê nhà • Rơi đồ mỗi vòng • Thắng quá bán (27).",
     config: {
       ...BASE_STANDARD_CONFIG,
       mapSize: 12,
@@ -175,9 +175,10 @@ export const PRESET_DEFINITIONS: Readonly<Record<PresetId, PresetDefinition>> = 
     id: "CLASSIC",
     name: "Cổ điển (Thuần cờ)",
     description:
-      "Tắt Bảo vật • Tắt Thủ đô +1 • Sinh quân tại 3 Thành thị quê nhà • Giữ nguyên 2 hành động lõi Tiến công – Phòng thủ.",
+      "Quân số theo số Thành • Tắt Bảo vật • Tắt Thủ đô +1 • Sinh quân tại 3 Thành thị quê nhà • Giữ nguyên 2 hành động lõi Tiến công – Phòng thủ.",
     config: {
       ...BASE_STANDARD_CONFIG,
+      armyMode: "CLASSIC_CITY_LINKED",
       relicMode: "OFF",
       dynamicRelicCadence: "OFF",
       capitalIntrinsicDefense: false,

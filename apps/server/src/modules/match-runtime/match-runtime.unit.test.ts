@@ -141,6 +141,7 @@ describe("MatchRuntimeService unit (FakeClock + In-Memory Ports)", () => {
 
     const ctx = createTestContext(store, clock, {
       spawnMode: "ALL_EMPTY_CITIES",
+      armyMode: "CLASSIC_CITY_LINKED",
     });
     await service.registerNewMatch(ctx);
 
@@ -708,6 +709,7 @@ describe("MatchRuntimeService unit (FakeClock + In-Memory Ports)", () => {
 
     const ctx = createTestContext(store, clock, {
       spawnMode: "ALL_EMPTY_CITIES",
+      armyMode: "CLASSIC_CITY_LINKED",
     });
     await service.registerNewMatch(ctx);
 

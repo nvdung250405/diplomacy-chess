@@ -54,6 +54,8 @@ describe("contracts", () => {
     expect(std.phase1Duration).toBe("3M");
     expect(std.phase2Duration).toBe("30S");
     expect(std.spawnMode).toBe("HOME_CITIES_ONLY");
+    expect(std.armyMode).toBe("ELITE_CAP");
+    expect(std.eliteUnitCap).toBe(4);
     expect(std.relicMode).toBe("FULL");
     expect(std.dynamicRelicCadence).toBe("EVERY_2_ROUNDS");
     expect(std.anonymous).toBe(true);
@@ -64,12 +66,17 @@ describe("contracts", () => {
     expect(blitz.phase1Duration).toBe("90S");
     expect(blitz.phase2Duration).toBe("20S");
     expect(blitz.spawnMode).toBe("ALL_EMPTY_CITIES");
+    expect(blitz.armyMode).toBe("ELITE_CAP");
+    expect(blitz.eliteUnitCap).toBe(4);
 
     const grand = PRESET_DEFINITIONS.GRAND_12.config;
     expect(grand.mapSize).toBe(12);
     expect(grand.dynamicRelicCadence).toBe("EVERY_ROUND");
+    expect(grand.armyMode).toBe("ELITE_CAP");
+    expect(grand.eliteUnitCap).toBe(4);
 
     const classic = PRESET_DEFINITIONS.CLASSIC.config;
+    expect(classic.armyMode).toBe("CLASSIC_CITY_LINKED");
     expect(classic.relicMode).toBe("OFF");
     expect(classic.dynamicRelicCadence).toBe("OFF");
     expect(classic.capitalIntrinsicDefense).toBe(false);

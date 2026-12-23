@@ -52,7 +52,10 @@ describe("rules-engine build/disband", () => {
   it("handles stuck spawn (all home cities occupied) and recalculates delta next round", () => {
     const state: CoreGameState = {
       roundNumber: 1,
-      config: resolveMatchConfig("STANDARD", { spawnMode: "HOME_CITIES_ONLY" }),
+      config: resolveMatchConfig("STANDARD", {
+        spawnMode: "HOME_CITIES_ONLY",
+        armyMode: "CLASSIC_CITY_LINKED",
+      }),
       map: {
         provinces: [
           prov("capA", "capital", A),
@@ -95,7 +98,10 @@ describe("rules-engine build/disband", () => {
     // With ALL_EMPTY_CITIES, n1 is also valid
     const allEmptyState = {
       ...state,
-      config: resolveMatchConfig("BLITZ", { spawnMode: "ALL_EMPTY_CITIES" }),
+      config: resolveMatchConfig("BLITZ", {
+        spawnMode: "ALL_EMPTY_CITIES",
+        armyMode: "CLASSIC_CITY_LINKED",
+      }),
     };
     expect(getValidSpawnProvinces(allEmptyState, A)).toEqual(["n1"]);
   });
@@ -103,7 +109,7 @@ describe("rules-engine build/disband", () => {
   it("auto-builds preferring Capital then nearest home city to enemy", () => {
     const state: CoreGameState = {
       roundNumber: 1,
-      config: resolveMatchConfig("STANDARD"),
+      config: resolveMatchConfig("STANDARD", { armyMode: "CLASSIC_CITY_LINKED" }),
       map: {
         provinces: [
           prov("capA", "capital", A),
@@ -134,7 +140,7 @@ describe("rules-engine build/disband", () => {
   it("auto-disbands unit farthest from own cities", () => {
     const state: CoreGameState = {
       roundNumber: 1,
-      config: resolveMatchConfig("STANDARD"),
+      config: resolveMatchConfig("STANDARD", { armyMode: "CLASSIC_CITY_LINKED" }),
       map: {
         provinces: [prov("cA", "home", A), prov("p1"), prov("p2"), prov("p3")],
         edges: [edge("cA", "p1"), edge("p1", "p2"), edge("p2", "p3")],
@@ -267,7 +273,10 @@ describe("rules-engine build/disband", () => {
   it("validates partial build/disband draft selections", () => {
     const buildState: CoreGameState = {
       roundNumber: 1,
-      config: resolveMatchConfig("STANDARD", { spawnMode: "HOME_CITIES_ONLY" }),
+      config: resolveMatchConfig("STANDARD", {
+        spawnMode: "HOME_CITIES_ONLY",
+        armyMode: "CLASSIC_CITY_LINKED",
+      }),
       map: {
         provinces: [
           prov("capA", "capital", A),
@@ -301,7 +310,10 @@ describe("rules-engine build/disband", () => {
   it("applies pre-adjudication builds, keeps partial selections, auto-fills without duplicates, and filters spawned/disbanded orders", () => {
     const state: CoreGameState = {
       roundNumber: 2,
-      config: resolveMatchConfig("STANDARD", { spawnMode: "HOME_CITIES_ONLY" }),
+      config: resolveMatchConfig("STANDARD", {
+        spawnMode: "HOME_CITIES_ONLY",
+        armyMode: "CLASSIC_CITY_LINKED",
+      }),
       map: {
         provinces: [
           prov("capA", "capital", A),

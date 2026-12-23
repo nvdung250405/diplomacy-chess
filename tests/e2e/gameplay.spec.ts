@@ -28,14 +28,16 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(previewHeading).toBeVisible();
     await expect(pageA.locator("#layer-provinces path").first()).toBeVisible();
 
-    // 2a. Verify unified Phase 1 room config: Phase 2 dropdown removed, ArmyMode -> ELITE_CAP shows unit cap
+    // 2a. Verify unified Phase 1 room config: Phase 2 dropdown removed, BLITZ defaults to ELITE_CAP
     await expect(pageA.getByText("Pha 2 (Sinh/Giải tán)")).toBeHidden();
     const armyModeSelect = pageA.getByLabel("Chế độ quân số", { exact: true });
     await expect(armyModeSelect).toBeVisible();
-    await armyModeSelect.selectOption("ELITE_CAP");
+    await expect(armyModeSelect).toHaveValue("ELITE_CAP");
     await expect(pageA.getByLabel("Giới hạn quân", { exact: true })).toBeVisible();
     await armyModeSelect.selectOption("CLASSIC_CITY_LINKED");
     await expect(pageA.getByLabel("Giới hạn quân", { exact: true })).toBeHidden();
+    await armyModeSelect.selectOption("ELITE_CAP");
+    await expect(pageA.getByLabel("Giới hạn quân", { exact: true })).toBeVisible();
 
     const initialHeadingText = (await previewHeading.innerText()).trim();
     await pageA.getByRole("button", { name: "Tạo ngẫu nhiên mã bản đồ" }).click();
@@ -85,11 +87,15 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await expect(settingsDialog).toBeHidden();
 
     const tacticalRail = pageA.getByRole("complementary", { name: "Bảng chiến thuật và sứ quân" });
+    const draftOrdersRail = pageA.getByRole("complementary", { name: "Danh sách lệnh nháp" });
     await expect(tacticalRail).toBeVisible();
+    await expect(draftOrdersRail).toBeVisible();
     await pageA.keyboard.press("o");
     await expect(tacticalRail).toBeHidden();
+    await expect(draftOrdersRail).toBeHidden();
     await pageA.keyboard.press("o");
     await expect(tacticalRail).toBeVisible();
+    await expect(draftOrdersRail).toBeVisible();
 
     // 5. Public TFT chat + Shift+Click province mention
     await pageA.getByRole("button", { name: "Enter" }).click();
@@ -164,6 +170,16 @@ test("multi-browser gameplay flow: Guest -> BLITZ -> Chat & Shift+Click -> Early
     await pageA.getByRole("button", { name: "Xem Full Replay" }).click();
     await expect(pageA.getByRole("banner").getByText("Full Replay", { exact: true })).toBeVisible();
     await expect(pageA.getByText("Full Replay", { exact: true }).nth(1)).toBeVisible();
+    await expect(pageA.locator("#layer-units circle").first()).toBeVisible();
+
+    const afterBtn = pageA.getByRole("button", { name: "Sau", exact: true });
+    const beforeBtn = pageA.getByRole("button", { name: "Trước", exact: true });
+    await expect(beforeBtn).toHaveAttribute("aria-pressed", "true");
+    await afterBtn.click();
+    await expect(afterBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(pageA.locator("#layer-units circle").first()).toBeVisible();
+    await beforeBtn.click();
+    await expect(beforeBtn).toHaveAttribute("aria-pressed", "true");
   } finally {
     await ctxA.close();
     await ctxB.close();

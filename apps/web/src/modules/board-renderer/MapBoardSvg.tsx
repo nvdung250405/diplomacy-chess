@@ -28,6 +28,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { ARROW_COLORS, classifyArrowVisual } from "./arrows.js";
 import { buildBoardGeometry, computeArrowPath, type BoardGeometry } from "./geometry.js";
@@ -62,9 +63,16 @@ export interface MapBoardSvgHandle {
   toggleProvinceLabels: () => void;
 }
 
+export interface SelectedUnitPillPosition {
+  readonly x: number;
+  readonly y: number;
+  readonly placeBelow: boolean;
+}
+
 export interface MapBoardSvgProps {
   readonly mapSnapshot: MapSnapshotV25;
-  readonly mode?: "preview" | "match";
+  readonly mode?: "preview" | "match" | "replay";
+  readonly readOnly?: boolean;
   readonly coreState?: CoreGameState | null;
   readonly currentPhase?: PhaseType;
   readonly myWarlordId?: WarlordId | null;
@@ -87,6 +95,7 @@ export interface MapBoardSvgProps {
   readonly onProvinceShiftClick?: (provinceId: string, provinceName: string) => void;
   readonly onProvinceRightClick?: (provinceId: string) => void;
   readonly onProvinceDoubleClick?: (provinceId: string) => void;
+  readonly renderSelectedUnitPill?: (pos: SelectedUnitPillPosition) => ReactNode;
   readonly className?: string;
 }
 
@@ -248,6 +257,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   {
     mapSnapshot,
     mode = "match",
+    readOnly = false,
     coreState = null,
     currentPhase = "PHASE_1_ACTION",
     myWarlordId = null,
@@ -270,6 +280,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     onProvinceShiftClick,
     onProvinceRightClick,
     onProvinceDoubleClick,
+    renderSelectedUnitPill,
     className = "",
   },
   ref,
@@ -280,6 +291,8 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
   const [internalShowLabels, setInternalShowLabels] = useState(() => loadShowProvinceLabels(true));
   const showProvinceLabels = controlledShowLabels ?? internalShowLabels;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [viewportTick, setViewportTick] = useState(0);
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -349,6 +362,16 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     };
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      setViewportTick((t) => t + 1);
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
   // Memoize static SVG contour geometry keyed by (preset, seed)
   const geometry = useMemo(() => buildBoardGeometry(mapSnapshot, 0.3), [mapSnapshot]);
 
@@ -377,10 +400,13 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     return set;
   }, [draftOrders]);
 
+  const isPreview = mode === "preview";
+  const isInteractive = mode === "match" && !readOnly;
+
   // Move dots calculated directly via @diplomacy-chess/game-core
   const validTargets = useMemo(() => {
     if (
-      mode !== "match" ||
+      !isInteractive ||
       !coreState ||
       !myWarlordId ||
       currentPhase !== "PHASE_1_ACTION" ||
@@ -397,7 +423,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       selectedRelic,
       hooks,
     );
-  }, [mode, coreState, myWarlordId, currentPhase, selectedUnitProvinceId, selectedAction, selectedRelic]);
+  }, [isInteractive, coreState, myWarlordId, currentPhase, selectedUnitProvinceId, selectedAction, selectedRelic]);
 
   const buildHighlights = useMemo(() => {
     const empty = {
@@ -407,7 +433,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       disbandSet: new Set<string>(),
       markedDisbandSet: new Set<string>(),
     };
-    if (mode !== "match" || !coreState || !myWarlordId) return empty;
+    if (!isInteractive || !coreState || !myWarlordId) return empty;
 
     const isPhase1 = currentPhase === "PHASE_1_ACTION";
     const isPhase2 = currentPhase === "PHASE_2_BUILD_DISBAND";
@@ -457,7 +483,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
 
   // Compute arrows for draftOrders or lastRoundResolution overlay
   const arrows = useMemo<RenderableArrow[]>(() => {
-    if (mode !== "match") return [];
+    if (isPreview) return [];
 
     if (showLastRoundOverlay && lastRoundResolution) {
       const result: RenderableArrow[] = [];
@@ -497,6 +523,8 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       }
       return result;
     }
+
+    if (!isInteractive) return [];
 
     // Group draft orders targeting the same province to apply GDD 8.1 orderIndex rule
     const byTarget = new Map<string, OrderInput[]>();
@@ -542,10 +570,10 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       }
     }
     return result;
-  }, [mode, showLastRoundOverlay, lastRoundResolution, draftOrders, unitByProvince, myWarlordId]);
+  }, [isPreview, isInteractive, showLastRoundOverlay, lastRoundResolution, draftOrders, unitByProvince, myWarlordId]);
 
   const selfDefendOrders = useMemo(() => {
-    if (mode !== "match") return new Map<string, RelicType | null>();
+    if (!isInteractive) return new Map<string, RelicType | null>();
     const map = new Map<string, RelicType | null>();
     if (!showLastRoundOverlay) {
       for (const order of draftOrders) {
@@ -555,7 +583,7 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
       }
     }
     return map;
-  }, [mode, showLastRoundOverlay, draftOrders]);
+  }, [isInteractive, showLastRoundOverlay, draftOrders]);
 
   const handlePointerDown = (ev: ReactPointerEvent<SVGSVGElement>): void => {
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -614,13 +642,42 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
     return pairs;
   }, [arrows]);
 
-  const isPreview = mode === "preview";
   const unitRadius = Math.max(7.5, geometry.cellSize * 0.34);
+
+  const selectedUnitPillPos = useMemo<SelectedUnitPillPosition | null>(() => {
+    void viewportTick;
+    if (!renderSelectedUnitPill || !selectedProvGeom || !svgRef.current || !containerRef.current) {
+      return null;
+    }
+    const svgRect = svgRef.current.getBoundingClientRect();
+    const containerRect = containerRef.current.getBoundingClientRect();
+    if (svgRect.width <= 0 || svgRect.height <= 0) return null;
+    const scale = Math.min(svgRect.width / geometry.viewW, svgRect.height / geometry.viewH);
+    const offsetX = (svgRect.width - geometry.viewW * scale) / 2;
+    const offsetY = (svgRect.height - geometry.viewH * scale) / 2;
+    const rawX = svgRect.left - containerRect.left + offsetX + (selectedProvGeom.cx * zoom + pan.x) * scale;
+    const rawY = svgRect.top - containerRect.top + offsetY + (selectedProvGeom.cy * zoom + pan.y) * scale;
+    const unitPxR = unitRadius * zoom * scale;
+    const placeBelow = rawY < 130;
+    const clampedX = Math.max(132, Math.min(containerRect.width - 132, rawX));
+    const y = placeBelow ? rawY + unitPxR + 10 : rawY - unitPxR - 10;
+    return { x: Math.round(clampedX), y: Math.round(y), placeBelow };
+  }, [renderSelectedUnitPill, selectedProvGeom, geometry.viewW, geometry.viewH, zoom, pan.x, pan.y, unitRadius, viewportTick]);
+
+  const destroyedOverlayIds = useMemo(() => {
+    if (!showLastRoundOverlay || !lastRoundResolution) return [];
+    const ids = new Set<string>();
+    for (const d of lastRoundResolution.destroyedUnits) {
+      ids.add(d.provinceId);
+    }
+    return [...ids];
+  }, [showLastRoundOverlay, lastRoundResolution]);
 
   return (
     <div
+      ref={containerRef}
       className={`relative h-full w-full overflow-hidden bg-[#2d515d] select-none ${
-        isPreview ? "rounded-xl border border-amber-900/50" : "pt-12 pb-14"
+        isPreview ? "rounded-xl border border-amber-900/50" : mode === "replay" ? "p-0" : "pt-12 pb-14"
       } ${className}`}
     >
       <svg
@@ -633,13 +690,13 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
         onPointerCancel={handlePointerUp}
         onContextMenu={(ev) => {
           ev.preventDefault();
-          if (!isPreview && onProvinceRightClick) {
+          if (isInteractive && onProvinceRightClick) {
             onProvinceRightClick("");
           }
         }}
         onClick={() => {
           if (dragRef.current.moved) return;
-          if (!isPreview && onProvinceClick) {
+          if (isInteractive && onProvinceClick) {
             onProvinceClick("");
           }
         }}
@@ -711,30 +768,30 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                 <g
                   key={prov.id}
                   data-province-id={prov.id}
-                  style={{ cursor: isPreview ? "default" : "pointer" }}
+                  style={{ cursor: isInteractive ? "pointer" : "default" }}
                   onMouseEnter={() => setHoveredProvId(prov.id)}
                   onMouseLeave={() => setHoveredProvId((prev) => (prev === prov.id ? null : prev))}
                   onContextMenu={(ev) => {
                     ev.preventDefault();
                     ev.stopPropagation();
-                    if (!isPreview && onProvinceRightClick) {
+                    if (isInteractive && onProvinceRightClick) {
                       onProvinceRightClick(prov.id);
                     }
                   }}
                   onDoubleClick={(ev) => {
                     ev.stopPropagation();
-                    if (!isPreview && onProvinceDoubleClick) {
+                    if (isInteractive && onProvinceDoubleClick) {
                       onProvinceDoubleClick(prov.id);
                     }
                   }}
                   onClick={(ev) => {
                     if (dragRef.current.moved) return;
                     ev.stopPropagation();
-                    if (ev.shiftKey && onProvinceShiftClick) {
+                    if (ev.shiftKey && isInteractive && onProvinceShiftClick) {
                       onProvinceShiftClick(prov.id, prov.name);
                       return;
                     }
-                    if (!isPreview && onProvinceClick) {
+                    if (isInteractive && onProvinceClick) {
                       onProvinceClick(prov.id);
                     }
                   }}
@@ -982,6 +1039,27 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
                       </text>
                     </g>
                   )}
+                </g>
+              );
+            })}
+            {destroyedOverlayIds.map((pid) => {
+              const pg = geometry.provinceById[pid];
+              if (!pg) return null;
+              const cross = Math.max(5.5, unitRadius * 0.65);
+              return (
+                <g key={`destroyed-x-${pid}`} data-destroyed-unit={pid}>
+                  <path
+                    d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                    stroke="#0f172a"
+                    strokeWidth={4.4}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${(pg.cx - cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx + cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)} M ${(pg.cx + cross).toFixed(1)} ${(pg.cy - cross).toFixed(1)} L ${(pg.cx - cross).toFixed(1)} ${(pg.cy + cross).toFixed(1)}`}
+                    stroke="#f87171"
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                  />
                 </g>
               );
             })}
@@ -1368,6 +1446,25 @@ export const MapBoardSvg = forwardRef<MapBoardSvgHandle, MapBoardSvgProps>(funct
           </button>
         </div>
       </div>
+
+      {/* Floating Mini Action Pill anchored to the selected unit on screen */}
+      {renderSelectedUnitPill && selectedUnitPillPos && (
+        <div
+          onPointerDown={(ev) => ev.stopPropagation()}
+          onClick={(ev) => ev.stopPropagation()}
+          onDoubleClick={(ev) => ev.stopPropagation()}
+          onContextMenu={(ev) => ev.stopPropagation()}
+          className={`pointer-events-auto absolute z-30 -translate-x-1/2 ${
+            selectedUnitPillPos.placeBelow ? "" : "-translate-y-full"
+          }`}
+          style={{
+            left: `${selectedUnitPillPos.x}px`,
+            top: `${selectedUnitPillPos.y}px`,
+          }}
+        >
+          {renderSelectedUnitPill(selectedUnitPillPos)}
+        </div>
+      )}
     </div>
   );
 });

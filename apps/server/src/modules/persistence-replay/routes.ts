@@ -147,6 +147,19 @@ export function registerReplayRoutes(
           username: p.username,
         })),
         rounds: snapshots.map((snap) => snap.resolution),
+        roundStates: snapshots.map((snap) => ({
+          roundNumber: snap.roundNumber,
+          startState: {
+            units: snap.startState.units,
+            cities: snap.startState.cities,
+            dynamicRelicDrops: snap.startState.dynamicRelicDrops,
+          },
+          endState: {
+            units: snap.endState.units,
+            cities: snap.endState.cities,
+            dynamicRelicDrops: snap.endState.dynamicRelicDrops,
+          },
+        })),
       });
     },
   );
